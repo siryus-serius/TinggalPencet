@@ -1,0 +1,150 @@
+# Rekap Penjualan Teh
+
+Aplikasi pencatat penjualan teh gerobak untuk lansia: tombol raksasa, huruf besar, tanpa mengetik saat berjualan.
+Akun dengan **PIN 4/6 angka**, satu akun bisa dipakai di beberapa HP, data **sinkron** antar anggota toko, tetap jalan **offline**.
+
+Rancangan lengkap: [RANCANGAN.md](RANCANGAN.md). Versi lama (offline, satu HP) disimpan di `legacy/v1-index.html`.
+
+---
+
+## Fitur
+
+- **Catat**: pilih harga → ketuk menu = +1, tombol merah = −1. Layar tetap menyala. Status 🟢 Tersimpan / 🟠 Belum terkirim (offline) / 🔴 Ditolak.
+- **Rekap**: ◀ bulan ▶, kisi tanggal, 1 bulan penuh (per menu / per hari), total cup & uang, CSV untuk Excel.
+- **Kirim WA**: ke banyak nomor (satu per satu, bertanda ✅) atau ke grup.
+- **Hari dagang**: jualan lewat tengah malam tetap masuk ke hari yang benar (default ganti jam 04.00).
+- **Koreksi**: Pencatat bisa mengubah 3 hari terakhir; Pemilik tanggal mana pun.
+- **Kelola (Pemilik)**: anggota, reset PIN, buka kunci, atur menu, izin HP baru, backup & pulihkan.
+- Harga tersimpan di setiap catatan → mengubah harga tidak mengubah rekap lama.
+
+## 🔐 Akun & PIN
+
+- Masuk dengan **Kode Akun** (mis. `bapak.7QK3`) + **PIN 4 atau 6 angka**. Tanpa email.
+- Kode Akun diketik sekali per HP lalu diingat. Setelah masuk, aplikasi tidak menanyakan PIN setiap dibuka. Aktifkan **kunci layar HP**.
+- PIN diperiksa **di server**, disimpan sebagai hash (scrypt + salt + pepper), dan **tidak bisa dibaca aplikasi**.
+- Salah PIN 5× → terkunci 15 menit. 10× → terkunci sampai dibuka Pemilik. 20 percobaan gagal per jaringan per jam → jaringan itu diblokir 1 jam. HP yang sudah masuk tetap bisa dipakai.
+- PIN mudah ditebak (`1234`, `0000`, `123456`, tahun, pola berulang, …) ditolak.
+- Setiap HP terdaftar. HP bisa dikeluarkan **satu per satu** atau **semua sekaligus**; HP yang dikeluarkan langsung ditolak server.
+- Opsi toko **"HP baru perlu diizinkan"**: HP baru menunggu sampai Pemilik menekan IZINKAN.
+- Lupa PIN → Pemilik menekan **Reset PIN** (PIN awal baru, berlaku 24 jam atau sampai diganti). Pemilik lupa PIN → Pemilik kedua, atau **Kode Pemulihan**.
+
+## 🔒 Privasi: nomor WA
+
+**Nomor WA tidak ditulis di kode, README, `.env`, maupun Vercel.** Setiap akun mengisinya sendiri di **LAINNYA → NOMOR WA SAYA** (maks. 10, bisa tempel banyak sekaligus).
+
+| | |
+|---|---|
+| Siapa yang bisa membaca | **Hanya akun yang mengisinya.** Pemilik toko pun ditolak server. |
+| Disimpan di mana | **Akun saya** (cloud, ikut ke semua HP akun itu) atau **Hanya di HP ini** (tidak pernah dikirim ke cloud). |
+| Tampilan | Disamarkan: `+62 812-****-7890`, ketuk 👁 untuk melihat. |
+| Ikut ke backup / CSV? | ❌ Tidak |
+
+**Untuk uji coba:** masuk, buka NOMOR WA SAYA, isi nomor Anda sendiri. Tidak ada file yang perlu diedit.
+
+> WhatsApp tidak menyediakan kirim massal gratis dari web. Laporan dikirim satu per satu ke tiap nomor, atau sekali ke grup WA.
+
+---
+
+## Menyiapkan (sekali)
+
+### 1. Firebase (gratis, paket Spark)
+
+1. [console.firebase.google.com](https://console.firebase.google.com) → **Add project**.
+2. **Build → Authentication → Get started.** Tidak perlu mengaktifkan provider apa pun (login memakai token dari server).
+3. **Build → Firestore Database → Create database** → mode *production*, lokasi `asia-southeast2` (Jakarta).
+4. **Project settings → General → Your apps → Web (</>)** → daftarkan → salin nilai config ke `VITE_FIREBASE_*`.
+5. **Project settings → Service accounts → Generate new private key** → file JSON.
+   - Jadikan **satu baris** dan isi ke `FIREBASE_SERVICE_ACCOUNT`:
+     ```
+     node -e "console.log(JSON.stringify(require('./NAMA-FILE.json')))"
+     ```
+   - **Hapus file JSON-nya** setelah disalin.
+6. Pasang aturan keamanan:
+   ```
+   npm i -g firebase-tools
+   firebase login
+   firebase use --add          # pilih proyek Anda
+   npm run deploy:rules
+   ```
+7. *(Opsional, disarankan)* **Build → App Check** → reCAPTCHA Enterprise → isi `VITE_RECAPTCHA_SITE_KEY`. Setelah aplikasi teruji, set `APP_CHECK_REQUIRED=true` dan *Enforce* di konsol.
+
+### 2. File `.env.local`
+
+```
+copy .env.example .env.local
+```
+Isi semua nilainya. Untuk `PIN_PEPPER` dan `SETUP_CODE`, buat nilai acak:
+```
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+| Awalan | Ikut ke situs? | Rahasia? |
+|---|---|---|
+| `VITE_…` | ✅ Ya | Tidak (normal di Firebase; data dijaga `firestore.rules`) |
+| tanpa awalan (`FIREBASE_SERVICE_ACCOUNT`, `PIN_PEPPER`, `SETUP_CODE`) | ❌ Hanya server `/api` | **YA — jangan pernah diberi awalan `VITE_`** |
+
+### 3. Jalankan
+
+```
+npm install
+npm run dev        # situs + /api sekaligus; buka alamat "Network" dari HP di Wi-Fi yang sama
+npm test           # uji unit (aturan PIN, penguncian, rekap, CSV, nomor HP, …)
+npm run test:rules # uji firestore.rules di emulator (perlu firebase-tools + Java)
+```
+
+### 4. Pertama kali dipakai
+
+1. **Anak:** buka aplikasi → **Buat toko baru** → masukkan `SETUP_CODE` → nama toko & nama panggilan → buat PIN.
+   Catat **Kode Akun** dan **Kode Pemulihan** (hanya tampil sekali) di kertas.
+2. **LAINNYA → ANGGOTA → + TAMBAH ANGGOTA** → "Bapak", **Pencatat** → tampil Kode Akun + PIN awal.
+3. **HP Bapak:** ketik Kode Akun → PIN awal → buat PIN sendiri.
+4. HP Bapak yang lain: cukup Kode Akun + PIN.
+5. Akun Bapak: **LAINNYA → NOMOR WA SAYA** → isi nomor tujuan laporan.
+6. Kalau HP Bapak sebelumnya memakai versi lama: **LAINNYA → KIRIM CATATAN LAMA HP INI** (aman diulang, tidak dobel).
+
+---
+
+## Deploy ke Vercel
+
+1. Push ke GitHub (pastikan `.env.local` dan file JSON service account **tidak** ikut).
+2. vercel.com → **Add New → Project** → import repo. Pengaturan build sudah ada di `vercel.json`; folder `api/` otomatis jadi Serverless Functions.
+3. **Settings → Environment Variables** → isi semua variabel dari `.env.example`. → **Redeploy**.
+4. Selalu pakai alamat utama (mis. `rekap-teh.vercel.app`), bukan alamat preview.
+5. Di HP: buka alamat itu di Chrome → ⋮ → **Tambahkan ke layar utama**.
+
+> Vercel Hobby (gratis) untuk penggunaan non-komersial. Alternatif gratis yang mengizinkan komersial: Netlify / Cloudflare (perlu menyesuaikan folder `api/`).
+
+### Kalau kunci rahasia bocor
+
+| Yang bocor | Tindakan |
+|---|---|
+| `FIREBASE_SERVICE_ACCOUNT` | Firebase → Service accounts → hapus kunci lama, buat baru, ganti di Vercel, redeploy |
+| `SETUP_CODE` | Ganti di Vercel, redeploy (toko yang sudah ada tidak terpengaruh; toko kedua memang tidak bisa dibuat) |
+| `PIN_PEPPER` | Ganti di Vercel, redeploy → **semua PIN lama tidak berlaku**: Pemilik pakai Kode Pemulihan, lalu Reset PIN anggota |
+
+---
+
+## Struktur
+
+```
+api/                Vercel Functions
+  auth.js           buat toko, masuk, ganti PIN, pemulihan, keluarkan HP
+  admin.js          anggota, reset PIN, buka kunci, peran, izin HP (Pemilik)
+  _lib/             hash PIN, penguncian, akun & perangkat, Firebase Admin
+src/
+  lib/              logika murni: tanggal, rekap, CSV, teks WA, nomor HP, aturan PIN, katalog
+  data/             akses Firestore: penjualan, menu, nomor WA, migrasi v1
+  ui/               layar: masuk, papan PIN, catat, rekap, lainnya, anggota, menu, backup
+  session.js        status login, HP, toko, peran
+firestore.rules     aturan keamanan database
+tests/unit/         uji unit (node --test)
+tests/rules/        uji aturan (emulator)
+legacy/             versi 1 (offline, satu HP)
+```
+
+## Checklist sebelum commit
+
+- [ ] `git status` tidak menampilkan `.env.local` atau file `*.json` service account
+- [ ] Tidak ada nomor HP di kode: `git grep -nE "62[0-9]{8,}|08[0-9]{8,}"` → hanya contoh di tes
+- [ ] Tidak ada kunci rahasia: `git grep -nE "private_key|PIN_PEPPER=.+|SETUP_CODE=.+"` → kosong
+- [ ] Tidak ada file CSV/JSON backup berisi data penjualan asli

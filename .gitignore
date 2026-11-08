@@ -1,0 +1,20 @@
+# Rahasia / data pribadi
+.env.local
+.env.*.local
+*.local
+
+# Hasil backup & ekspor (berisi data penjualan asli)
+rekap-teh-*.csv
+backup-*.json
+
+# Build & dependensi
+node_modules/
+dist/
+dev-dist/
+.vercel/
+.firebase/
+*.log
+
+# Kunci service account Firebase - jangan pernah di-commit
+*service-account*.json
+*firebase-adminsdk*.json

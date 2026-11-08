@@ -1,0 +1,251 @@
+import { h, mount, pageHead, backButton, downloadFile, toast } from './dom.js';
+import { businessDate, longDate, monthLabel, shiftMonth, daysInMonth, pad, parseKey, canEditDate, BULAN } from '../lib/dates.js';
+import { angka, rupiah } from '../lib/format.js';
+import { aggregateByMenu, aggregateByDay, totals, waText, buildCsv } from '../lib/report.js';
+import { maskPhone } from '../lib/phone.js';
+import { watchMonth } from '../data/sales.js';
+import { watchContacts } from '../data/contacts.js';
+
+/** Tab REKAP. ctx: { S, onEditDate(date), onGoContacts() } */
+export function mountRekap(container, ctx) {
+  let S = ctx.S;
+  const today = () => businessDate(new Date(), S.store?.settings?.dayCutoffHour ?? 4);
+  const t = parseKey(today());
+  let y = t.getFullYear();
+  let m = t.getMonth() + 1;
+  let selected = today(); // tanggal 'YYYY-MM-DD' atau 'all'
+  let mode = 'menu'; // 'menu' | 'day' (hanya untuk 1 bulan penuh)
+  let monthDays = [];
+  let unsubMonth = null;
+  let view = 'main';
+  let lastMenu = S.menu;
+
+  const screen = h('div', { class: 'screen with-nav' });
+  mount(container, screen);
+
+  function listenMonth() {
+    unsubMonth?.();
+    monthDays = [];
+    unsubMonth = watchMonth(S.storeId, y, m, (days) => {
+      monthDays = days;
+      if (view === 'main') render();
+    });
+  }
+
+  const menuOrder = () => Object.fromEntries(S.menu.map((x) => [x.id, x.order ?? 0]));
+  const selectedDays = () => (selected === 'all' ? monthDays : monthDays.filter((d) => d.date === selected));
+  const periodLabel = () => (selected === 'all' ? `Bulan ${monthLabel(y, m)}` : longDate(selected));
+
+  function setMonth(delta) {
+    [y, m] = shiftMonth(y, m, delta);
+    selected = 'all';
+    listenMonth();
+    render();
+  }
+
+  /* ---------- Tampilan utama ---------- */
+  function render() {
+    const rows = aggregateByMenu(selectedDays(), menuOrder());
+    const sum = totals(rows);
+    const salesDates = new Set(aggregateByDay(monthDays).map((r) => r.date));
+    const n = daysInMonth(y, m);
+    const todayKey = today();
+    const offset = new Date(y, m - 1, 1).getDay(); // kolom pertama = Minggu
+
+    const dayGrid = h('div', { class: 'day-grid' },
+      ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map((d) => h('div', { class: 'center', style: 'font-size:17px;font-weight:900' }, d)),
+      Array.from({ length: offset }, () => h('div')),
+      Array.from({ length: n }, (_, i) => {
+        const key = `${y}-${pad(m)}-${pad(i + 1)}`;
+        const cls = ['day-btn'];
+        if (salesDates.has(key)) cls.push('has-sales');
+        if (key === todayKey) cls.push('today');
+        if (key === selected) cls.push('selected');
+        return h('button', {
+          class: cls.join(' '),
+          type: 'button',
+          'aria-label': longDate(key),
+          onClick: () => {
+            selected = key;
+            render();
+          },
+        }, String(i + 1));
+      }),
+    );
+
+    let table;
+    if (selected === 'all' && mode === 'day') {
+      const dayRows = aggregateByDay(monthDays);
+      table = sheet(['TANGGAL', 'CUP', 'TOTAL (RP)'], dayRows.map((r) => [`${parseKey(r.date).getDate()} ${BULAN[m - 1].slice(0, 3)}`, angka(r.cup), angka(r.total)]), [false, true, true]);
+    } else {
+      table = sheet(['NAMA MENU', 'HARGA', 'CUP', 'TOTAL (RP)'], rows.map((r) => [r.name, angka(r.price), angka(r.cup), angka(r.total)]), [false, true, true, true]);
+    }
+
+    const canEdit = selected !== 'all' && canEditDate(S.role, selected, todayKey) && selected <= nextDay(todayKey);
+
+    mount(
+      screen,
+      pageHead('📊 REKAP PENJUALAN'),
+      h('div', { class: 'month-nav' },
+        h('button', { type: 'button', 'aria-label': 'Bulan sebelumnya', onClick: () => setMonth(-1) }, '◀'),
+        h('div', { class: 'label' }, monthLabel(y, m).toUpperCase()),
+        h('button', { type: 'button', 'aria-label': 'Bulan berikutnya', onClick: () => setMonth(1) }, '▶'),
+      ),
+      h('div', { class: 'row mt' },
+        h('button', { class: 'btn btn-sm' + (selected === 'all' ? ' selected' : ''), onClick: () => ((selected = 'all'), render()) }, '1 BULAN PENUH'),
+        h('button', {
+          class: 'btn btn-sm',
+          onClick: () => {
+            const k = today();
+            const d = parseKey(k);
+            if (d.getFullYear() !== y || d.getMonth() + 1 !== m) {
+              y = d.getFullYear();
+              m = d.getMonth() + 1;
+              listenMonth();
+            }
+            selected = k;
+            render();
+          },
+        }, 'HARI INI'),
+      ),
+      dayGrid,
+      h('div', { class: 'period' }, periodLabel()),
+      selected === 'all' &&
+        h('div', { class: 'row mt' },
+          h('button', { class: 'btn btn-sm' + (mode === 'menu' ? ' selected' : ''), onClick: () => ((mode = 'menu'), render()) }, 'PER MENU'),
+          h('button', { class: 'btn btn-sm' + (mode === 'day' ? ' selected' : ''), onClick: () => ((mode = 'day'), render()) }, 'PER HARI'),
+        ),
+      table,
+      h('div', { class: 'stack mt' },
+        h('div', { class: 'sum-box' }, h('span', { class: 'lbl' }, 'Total Cup'), h('span', { class: 'val' }, `${angka(sum.cup)} Cup`)),
+        h('div', { class: 'sum-box money' }, h('span', { class: 'lbl' }, 'Total Uang'), h('span', { class: 'val' }, rupiah(sum.total))),
+      ),
+      h('div', { class: 'stack mt' },
+        canEdit && h('button', { class: 'btn btn-red', onClick: () => ctx.onEditDate(selected) }, '✏️ UBAH DATA TANGGAL INI'),
+        h('button', { class: 'btn btn-xl btn-green', disabled: rows.length === 0, onClick: () => showKirim(rows) }, '💬 KIRIM LAPORAN KE WHATSAPP'),
+        h('button', { class: 'btn btn-gray', disabled: rows.length === 0, onClick: downloadCsv }, '📄 UNDUH FILE CSV (EXCEL)'),
+      ),
+    );
+  }
+
+  function nextDay(k) {
+    const d = parseKey(k);
+    d.setDate(d.getDate() + 1);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function sheet(headers, data, numCols) {
+    return h('div', { class: 'sheet-wrap' },
+      h('table', { class: 'sheet' },
+        h('thead', {}, h('tr', {}, headers.map((x, i) => h('th', { class: numCols[i] ? 'num' : '' }, x)))),
+        h('tbody', {},
+          data.length === 0
+            ? h('tr', {}, h('td', { colspan: String(headers.length), class: 'empty' }, 'Belum ada penjualan', h('br'), 'pada waktu ini.'))
+            : data.map((row) => h('tr', {}, row.map((cell, i) => h('td', { class: (numCols[i] ? 'num' : '') + (headers[i] === 'CUP' ? ' cup' : '') }, cell)))),
+        ),
+      ),
+    );
+  }
+
+  function downloadCsv() {
+    const csv = buildCsv(selectedDays(), menuOrder());
+    const name = `rekap-teh-${y}-${pad(m)}${selected === 'all' ? '-sebulan' : '-' + selected.slice(8)}.csv`;
+    downloadFile(name, csv, 'text/csv;charset=utf-8');
+    toast('📄 File CSV sedang diunduh');
+  }
+
+  /* ---------- Kirim laporan ---------- */
+  const sentByPeriod = new Map();
+  let unsubContacts = null;
+
+  function showKirim(rows) {
+    view = 'kirim';
+    const label = periodLabel();
+    const text = waText({ storeName: S.store?.name, periodLabel: label, rows });
+    const sent = sentByPeriod.get(label) || new Set();
+    sentByPeriod.set(label, sent);
+
+    const list = h('div', { class: 'stack' }, h('div', { class: 'loading', style: 'min-height:120px' }, 'Memuat nomor…'));
+    unsubContacts?.();
+    unsubContacts = watchContacts(S.uid, (contacts) => {
+      if (contacts.length === 0) {
+        mount(list,
+          h('div', { class: 'info-box' }, 'Belum ada nomor WA tersimpan. Tambahkan di LAINNYA → NOMOR WA SAYA, atau kirim lewat tombol di bawah lalu pilih kontak di WhatsApp.'),
+          h('button', { class: 'btn', onClick: () => { close(); ctx.onGoContacts(); } }, '📱 TAMBAH NOMOR WA'),
+        );
+        return;
+      }
+      mount(list, contacts.map((c) => {
+        const done = sent.has(c.id);
+        return h('button', {
+          class: 'btn btn-xl' + (done ? '' : ' btn-green'),
+          style: 'justify-content:space-between;text-align:left',
+          onClick: (e) => {
+            openWa(`https://wa.me/${c.number}?text=${encodeURIComponent(text)}`);
+            sent.add(c.id);
+            e.currentTarget.className = 'btn btn-xl';
+            e.currentTarget.lastChild.textContent = '✅';
+          },
+        },
+        h('span', {}, `💬 ${c.label}`, h('span', { style: 'display:block;font-size:18px;font-weight:700' }, maskPhone(c.number))),
+        h('span', { style: 'font-size:32px' }, done ? '✅' : ''));
+      }));
+    });
+
+    const close = () => {
+      unsubContacts?.();
+      unsubContacts = null;
+      view = 'main';
+      render();
+      window.scrollTo(0, 0);
+    };
+
+    mount(
+      screen,
+      backButton('KEMBALI KE REKAP', close),
+      pageHead('KIRIM LAPORAN', label),
+      h('div', { class: 'info-box', style: 'margin-bottom:12px' }, 'Ketuk satu nama → tekan Kirim di WhatsApp → kembali ke sini → ketuk nama berikutnya.'),
+      list,
+      h('h2', { class: 'section' }, 'Atau kirim ke grup / kontak lain'),
+      h('button', {
+        class: 'btn btn-xl',
+        onClick: async () => {
+          if (navigator.share) {
+            try {
+              await navigator.share({ text });
+              return;
+            } catch (e) {
+              if (e.name === 'AbortError') return;
+            }
+          }
+          openWa(`https://wa.me/?text=${encodeURIComponent(text)}`);
+        },
+      }, '👥 KIRIM KE GRUP / LAINNYA'),
+    );
+    window.scrollTo(0, 0);
+  }
+
+  function openWa(url) {
+    // Catatan: dengan opsi 'noopener' window.open selalu mengembalikan null,
+    // jadi opener diputus manual.
+    const w = window.open(url, '_blank');
+    if (w) w.opener = null;
+    else window.location.href = url;
+  }
+
+  listenMonth();
+  render();
+
+  return {
+    update(nextS) {
+      const changed = nextS.menu !== lastMenu;
+      S = nextS;
+      lastMenu = S.menu;
+      if (changed && view === 'main') render();
+    },
+    destroy() {
+      unsubMonth?.();
+      unsubContacts?.();
+    },
+  };
+}
