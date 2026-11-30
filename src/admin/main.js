@@ -477,7 +477,7 @@ function findMember(storeId, uid) {
 function addMemberScreen(storeId) {
   const s = findStore(storeId);
   let role = s.members.some((m) => m.role === 'owner') ? 'pencatat' : 'owner';
-  const fNick = field({ label: 'NAMA PANGGILAN', placeholder: 'mis. Bapak', maxlength: '30' });
+  const fNick = field({ label: 'NAMA PANGGILAN', placeholder: 'mis. Fulan / Fulanah', maxlength: '30' });
   const fUser = usernameField(fNick);
   const roles = h('div', { class: 'stack' });
   const drawRoles = () =>

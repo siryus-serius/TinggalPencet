@@ -102,7 +102,7 @@ export function usernameField(nickField, value = '') {
   const f = field({
     label: 'USERNAME (untuk masuk)',
     value,
-    placeholder: 'mis. bapak',
+    placeholder: 'mis. fulan / fulanah',
     autocapitalize: 'none',
     autocomplete: 'off',
     spellcheck: 'false',

@@ -25,7 +25,7 @@ export function mountLogin(root) {
   function codeStep(errorText) {
     const f = field({
       label: 'USERNAME',
-      placeholder: 'contoh: bapak',
+      placeholder: 'contoh: fulan',
       autocapitalize: 'none',
       autocomplete: 'username',
       spellcheck: 'false',
@@ -35,7 +35,7 @@ export function mountLogin(root) {
     const next = () => {
       const code = normalizeAccountCode(f.input.value);
       if (!isValidAccountCode(code)) {
-        err.textContent = 'Username tidak sesuai. Huruf kecil/angka, tanpa spasi. Contoh: bapak';
+        err.textContent = 'Username tidak sesuai. Huruf kecil/angka, tanpa spasi. Contoh: fulan';
         err.classList.remove('hidden');
         return;
       }

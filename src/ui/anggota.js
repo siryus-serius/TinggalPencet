@@ -59,7 +59,7 @@ export function mountMembers(screen, { S, back }) {
   function renderAdd() {
     view = { name: 'add' };
     let role = 'pencatat';
-    const f = field({ label: 'NAMA PANGGILAN', placeholder: 'mis. Bapak', maxlength: '30' });
+    const f = field({ label: 'NAMA PANGGILAN', placeholder: 'mis. Fulan / Fulanah', maxlength: '30' });
     const fUser = usernameField(f);
     const roles = h('div');
     const draw = () => mount(roles, roleButtons(role, (r) => ((role = r), draw())));
