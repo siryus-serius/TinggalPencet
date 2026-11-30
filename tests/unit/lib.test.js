@@ -4,7 +4,7 @@ import { businessDate, canEditDate, daysBetween, shiftMonth, daysInMonth } from 
 import { normalizePhone, maskPhone, formatPhone, parseManyContacts, validateContacts } from '../../src/lib/phone.js';
 import { pinProblem } from '../../src/lib/pinpolicy.js';
 import { normalizeAccountCode, isValidAccountCode, displayAccountCode, slugNickname, normalizeRecoveryCode, usernameProblem, suggestUsername } from '../../src/lib/codes.js';
-import { aggregateByMenu, aggregateByDay, totals, buildCsv, waText, qtyByMenu, itemsOfDay } from '../../src/lib/report.js';
+import { aggregateByMenu, aggregateByDay, totals, buildCsv, waText, qtyByMenu, itemsOfDay, csvCell, csvFileName, fileSlug } from '../../src/lib/report.js';
 import { groupTiers, DEFAULT_MENU } from '../../src/lib/catalog.js';
 
 test('hari dagang: sebelum jam ganti hari masuk ke kemarin', () => {
@@ -146,4 +146,41 @@ test('teks WA', () => {
 test('kartu harga dari menu aktif', () => {
   const tiers = groupTiers([...DEFAULT_MENU, { id: 'X', name: 'Lama', price: 5000, order: 99, active: false }]);
   assert.deepEqual(tiers.map((t) => [t.price, t.items.length]), [[5000, 5], [10000, 5], [15000, 5], [20000, 5]]);
+});
+
+test('CSV: cegah formula injection', () => {
+  assert.equal(csvCell('=HYPERLINK("http://x")'), `"'=HYPERLINK(""http://x"")"`);
+  assert.equal(csvCell('+62812'), "'+62812");
+  assert.equal(csvCell('-5'), "'-5");
+  assert.equal(csvCell('@SUM(A1)'), "'@SUM(A1)");
+  assert.equal(csvCell('Es Teh'), 'Es Teh');
+  assert.equal(csvCell(-5), '-5'); // angka tidak diubah
+  assert.equal(csvCell(5000), '5000');
+  const csv = buildCsv([{ date: '2026-11-30', items: { x_5000: { menuId: 'x', name: '=1+1', price: 5000, qty: 1 } } }]);
+  assert.match(csv, /;'=1\+1;/);
+});
+
+test('nama file CSV: toko-tanggal-bulan-tahun-hari', () => {
+  assert.equal(csvFileName('Teh Bapak', { date: '2026-11-30' }), 'teh-bapak-30-november-2026-senin.csv');
+  assert.equal(csvFileName('Teh Bapak', { date: '2026-01-04' }), 'teh-bapak-04-januari-2026-minggu.csv');
+  assert.equal(csvFileName('Teh Bapak', { year: 2026, month: 11 }), 'teh-bapak-november-2026-sebulan.csv');
+  assert.equal(csvFileName('../Toko "Bu Sri" #1!', { date: '2026-11-30' }), 'toko-bu-sri-1-30-november-2026-senin.csv');
+  assert.equal(csvFileName('', { date: '2026-11-30' }), 'toko-30-november-2026-senin.csv');
+  assert.equal(fileSlug('Café Ñoño'), 'cafe-nono');
+});
+
+test('header keamanan vercel.json = public/_headers (Netlify)', async () => {
+  const fs = await import('node:fs');
+  const vercel = JSON.parse(fs.readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'));
+  const v = vercel.headers.find((x) => x.source === '/(.*)').headers.map((x) => `${x.key}: ${x.value}`);
+  let inAll = false;
+  const n = [];
+  for (const line of fs.readFileSync(new URL('../../public/_headers', import.meta.url), 'utf8').split(/\r?\n/)) {
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (!/^\s/.test(line)) { inAll = line.trim() === '/*'; continue; }
+    if (inAll) n.push(line.trim());
+  }
+  assert.deepEqual(v, n, 'Ubah keduanya bersamaan');
+  assert.ok(v.some((x) => x.startsWith('Content-Security-Policy:')));
+  assert.ok(vercel.rewrites.some((r) => r.source === '/admin' && r.destination === '/admin.html'));
 });

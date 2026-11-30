@@ -1,7 +1,7 @@
 import { h, mount, pageHead, backButton, downloadFile, toast, field } from './dom.js';
 import { businessDate, longDate, monthLabel, shiftMonth, daysInMonth, pad, parseKey, canEditDate, BULAN } from '../lib/dates.js';
 import { angka, rupiah } from '../lib/format.js';
-import { aggregateByMenu, aggregateByDay, totals, waText, buildCsv } from '../lib/report.js';
+import { aggregateByMenu, aggregateByDay, totals, waText, buildCsv, csvFileName } from '../lib/report.js';
 import { maskPhone, normalizePhone, formatPhone } from '../lib/phone.js';
 import { watchMonth } from '../data/sales.js';
 import { watchContacts } from '../data/contacts.js';
@@ -149,7 +149,7 @@ export function mountRekap(container, ctx) {
 
   function downloadCsv() {
     const csv = buildCsv(selectedDays(), menuOrder());
-    const name = `rekap-teh-${y}-${pad(m)}${selected === 'all' ? '-sebulan' : '-' + selected.slice(8)}.csv`;
+    const name = csvFileName(S.store?.name, selected === 'all' ? { year: y, month: m } : { date: selected });
     downloadFile(name, csv, 'text/csv;charset=utf-8');
     toast('📄 File CSV sedang diunduh');
   }

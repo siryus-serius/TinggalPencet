@@ -1,5 +1,7 @@
 # Rancangan v2 — Rekap Penjualan Teh (Akun PIN, Multi-HP, Sinkron)
 
+> **Catatan (Nov 2026):** hosting tetap di **Vercel** untuk sementara; konfigurasi **Netlify** (gratis & boleh komersial) sudah disiapkan untuk pindah nanti (`netlify.toml`, `netlify/adapter.js`). Toko kini dibuat dari halaman **/admin** (bukan sekali lewat SETUP_CODE). Bagian di bawah yang menyebut Vercel adalah rancangan awal.
+
 > Status: **sudah diimplementasi** (lihat README). Perbedaan dari rancangan di bawah:
 > - HP dicek per perangkat di Security Rules (token berisi `did`), jadi **satu HP bisa dikeluarkan sendiri** — tidak perlu `sessionsValidAfter`.
 > - Satu deployment = satu toko (`/api/auth` action `setup` hanya bisa sekali).

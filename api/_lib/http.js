@@ -8,7 +8,7 @@ export class HttpError extends Error {
   }
 }
 
-/** Bungkus handler Vercel: hanya POST JSON, error seragam, tanpa cache. */
+/** Bungkus handler (gaya Express; di Netlify lewat netlify/adapter.js): hanya POST JSON, error seragam, tanpa cache. */
 export function route(actions) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
@@ -51,7 +51,8 @@ export async function requireAppCheck(req) {
 }
 
 export function clientIp(req) {
-  // Di Vercel, header ini diisi oleh Vercel sendiri (tidak bisa dipalsukan klien).
+  // Di Vercel header ini diisi Vercel sendiri; di Netlify diisi netlify/adapter.js.
+  // Keduanya menimpa kiriman klien, jadi tidak bisa dipalsukan.
   const real = req.headers['x-real-ip'];
   if (real) return String(real);
   const xf = req.headers['x-forwarded-for'];

@@ -9,6 +9,7 @@ import {
   revokeDevices,
 } from './_lib/accounts.js';
 import { pinProblem } from '../src/lib/pinpolicy.js';
+import { audit } from './_lib/audit.js';
 import { displayAccountCode, displayRecoveryCode, normalizeRecoveryCode } from '../src/lib/codes.js';
 
 function requireGoodPin(pin) {
@@ -87,6 +88,7 @@ export default route({
     await firebase().db.doc(`users/${acc.uid}`).update({ mustChangePin: false });
     await revokeDevices(acc.uid, { storeId: acc.storeId });
     await registerDevice({ uid: acc.uid, storeId: acc.storeId, role: 'owner', displayName: acc.nickname, did, label, skipApproval: true });
+    await audit(req, { actor: { type: 'user', id: code, name: acc.nickname }, action: 'akun.pulihkan_pin', store: { id: acc.storeId }, target: { uid: acc.uid, username: code, name: acc.nickname }, detail: 'pakai Kode Pemulihan' });
     return {
       token: await tokenFor(acc.uid, did),
       accountCode: displayAccountCode(code),

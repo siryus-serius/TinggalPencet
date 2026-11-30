@@ -119,7 +119,7 @@ function loginScreen(message) {
 /** mode 'bootstrap' (admin pertama) atau 'recover' (lupa password). Keduanya perlu SETUP_CODE. */
 function setupScreen(mode) {
   const first = mode === 'bootstrap';
-  const fCode = field({ label: 'KODE PENYIAPAN (SETUP_CODE)', type: 'password', autocomplete: 'off', hint: 'Nilai SETUP_CODE di Environment Variables Vercel / .env.local.' });
+  const fCode = field({ label: 'KODE PENYIAPAN (SETUP_CODE)', type: 'password', autocomplete: 'off', hint: 'Nilai SETUP_CODE di Environment Variables (Vercel) / .env.local.' });
   const fUser = first ? usernameField(null) : field({ label: 'USERNAME ADMIN', autocapitalize: 'none', spellcheck: 'false' });
   const fPass = passwordInput('PASSWORD BARU', 'Minimal 10 karakter. Disarankan kalimat pendek, mis. "teh manis pagi 2026".');
   const fPass2 = passwordInput('ULANGI PASSWORD');
@@ -209,6 +209,10 @@ function renderDashboard() {
   const listBox = h('div', { class: 'stack' });
 
   const drawList = () => {
+    if (tab === 'riwayat') {
+      mountHistory(listBox);
+      return;
+    }
     if (tab === 'toko') {
       mount(listBox,
         data.stores.length === 0 && h('div', { class: 'info-box' }, 'Belum ada toko.'),
@@ -255,7 +259,7 @@ function renderDashboard() {
       h('div', { class: 'list-card' }, h('div', { class: 't' }, String(accounts.length)), h('div', { class: 's' }, 'akun')),
       h('div', { class: 'list-card' + (locked ? ' admin-alert' : '') }, h('div', { class: 't' }, String(locked)), h('div', { class: 's' }, 'terkunci')),
     ),
-    h('div', { class: 'row', style: 'margin:14px 0' }, tabBtn('toko', '🏪 TOKO'), tabBtn('akun', '👤 SEMUA AKUN')),
+    h('div', { class: 'row', style: 'margin:14px 0' }, tabBtn('toko', '🏪 TOKO'), tabBtn('akun', '👤 AKUN'), tabBtn('riwayat', '📜 RIWAYAT')),
     listBox,
     h('h2', { class: 'section' }, 'Akun admin'),
     h('div', { class: 'row admin-wrap' },
@@ -275,6 +279,70 @@ function renderDashboard() {
     }, 'Keluar dari semua perangkat admin'),
   );
   drawList();
+}
+
+/* ================= Riwayat (audit) ================= */
+
+const ACTION_LABEL = {
+  'admin.dibuat': 'Admin dibuat',
+  'admin.masuk': 'Admin masuk',
+  'admin.ganti_password': 'Admin ganti password',
+  'admin.pulihkan_password': 'Password admin dipulihkan',
+  'admin.keluar_semua': 'Admin keluar dari semua perangkat',
+  'kode_penyiapan.salah': 'Kode Penyiapan salah',
+  'toko.dibuat': 'Toko dibuat',
+  'toko.diubah': 'Toko diubah',
+  'toko.dihapus': 'Toko dihapus',
+  'akun.dibuat': 'Akun dibuat',
+  'akun.reset_pin': 'PIN direset',
+  'akun.buka_kunci': 'Kunci dibuka',
+  'akun.ganti_username': 'Username diganti',
+  'akun.ubah_peran': 'Peran diubah',
+  'akun.keluarkan_hp': 'Semua HP dikeluarkan',
+  'akun.dihapus': 'Akun dihapus',
+  'akun.terkunci': 'Akun terkunci (PIN salah)',
+  'akun.terkunci_sementara': 'Akun terkunci 15 menit (PIN salah)',
+  'akun.pulihkan_pin': 'PIN dipulihkan (Kode Pemulihan)',
+  'hp.diizinkan': 'HP baru diizinkan',
+  'hp.ditolak': 'HP baru ditolak',
+};
+const ACTOR_LABEL = { admin: 'Admin', owner: 'Pemilik', user: 'Akun', anon: 'Tidak dikenal' };
+
+function mountHistory(box) {
+  let entries = [];
+  let done = false;
+  const list = h('div', { class: 'stack' });
+  const more = h('button', { class: 'btn btn-sm' }, 'MUAT LEBIH LAMA');
+  const draw = () => {
+    mount(list,
+      entries.length === 0 && h('div', { class: 'info-box' }, 'Belum ada catatan.'),
+      entries.map((e) => {
+        const who = e.actor ? `${ACTOR_LABEL[e.actor.type] || e.actor.type}${e.actor.name ? ' ' + e.actor.name : ''}` : '-';
+        const target = e.target ? [e.target.name, e.target.username && '@' + e.target.username].filter(Boolean).join(' ') : '';
+        return h('div', { class: 'list-card' + (e.ok === false ? ' admin-alert' : '') },
+          h('div', { class: 't', style: 'font-size:20px' }, (e.ok === false ? '⚠️ ' : '') + (ACTION_LABEL[e.action] || e.action)),
+          h('div', { class: 's' }, [fmt(e.atMs), who, e.ip && 'jaringan #' + e.ip.slice(0, 6)].filter(Boolean).join(' · ')),
+          (target || e.store?.name) && h('div', { class: 's' }, [target, e.store?.name && '🏪 ' + e.store.name].filter(Boolean).join(' · ')),
+          e.detail && h('div', { class: 's', style: 'font-weight:600' }, e.detail),
+        );
+      }),
+    );
+    more.classList.toggle('hidden', done || entries.length === 0);
+  };
+  const loadMore = () =>
+    busy(more, async () => {
+      const before = entries.length ? entries[entries.length - 1].atMs : undefined;
+      const r = await call('auditLog', { limit: 50, before });
+      entries = entries.concat(r.entries);
+      done = r.entries.length < 50;
+      draw();
+    });
+  more.addEventListener('click', loadMore);
+  mount(box,
+    h('div', { class: 'muted' }, 'Siapa melakukan apa dan kapan. "Jaringan #…" adalah sidik alamat internet (bukan alamat aslinya), untuk melihat apakah dari tempat yang sama.'),
+    list, more);
+  list.appendChild(h('div', { class: 'loading', style: 'min-height:80px' }, 'Memuat…'));
+  loadMore();
 }
 
 /* ================= Toko ================= */

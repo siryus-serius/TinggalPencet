@@ -66,3 +66,8 @@ export function ipKey(ip, pepper) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Kunci dokumen "bayangan" untuk username yang tidak ada (lihat reserveLockAttempt). */
+export function ghostKey(scope, name, pepper) {
+  return 'ghost_' + crypto.createHmac('sha256', pepper).update(`ghost:${scope}:${name}`).digest('hex').slice(0, 40);
+}

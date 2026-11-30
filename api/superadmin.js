@@ -4,6 +4,7 @@
 import { route, HttpError, str } from './_lib/http.js';
 import { firebase } from './_lib/firebase.js';
 import { checkLock } from './_lib/lockout.js';
+import { audit, memberInfo } from './_lib/audit.js';
 import {
   ROLES,
   addMember,
@@ -48,13 +49,18 @@ function targetUid(body) {
   return uid;
 }
 
-/** Tindakan admin pada satu akun: pastikan toko ada & akun anggota toko itu. */
-async function memberAction(body, req, fn) {
-  await requireAdmin(req);
+const actorOf = (me) => ({ type: 'admin', id: me.username, name: me.username });
+
+/** Tindakan admin pada satu akun: pastikan toko ada & akun anggota toko itu, lalu catat. */
+async function memberAction(body, req, action, fn, detail) {
+  const me = await requireAdmin(req);
   const store = await requireStore(body.storeId);
   const uid = targetUid(body);
   await accountRefByUid(store.id, uid);
-  return (await fn(store.id, uid)) || { ok: true };
+  const info = await memberInfo(store.id, uid);
+  const out = (await fn(store.id, uid)) || { ok: true };
+  await audit(req, { actor: actorOf(me), action, ...info, detail: typeof detail === 'function' ? detail(out) : detail });
+  return out;
 }
 
 export default route({
@@ -70,7 +76,9 @@ export default route({
     const username = requireAdminUsername(body.username);
     const password = requirePassword(body.password, username);
     await requireSetupCode(body.setupCode, req);
-    return createFirstAdmin(username, password);
+    const s = await createFirstAdmin(username, password);
+    await audit(req, { actor: { type: 'admin', id: username, name: username }, action: 'admin.dibuat' });
+    return s;
   },
 
   /** Lupa password admin: SETUP_CODE + username + password baru. */
@@ -80,11 +88,14 @@ export default route({
     await requireSetupCode(body.setupCode, req);
     const ref = adminRef(username);
     if (!(await ref.get()).exists) throw new HttpError(404, 'Username admin tidak ditemukan.');
-    return setAdminPassword(ref, username, password);
+    const s = await setAdminPassword(ref, username, password);
+    await audit(req, { actor: { type: 'admin', id: username, name: username }, action: 'admin.pulihkan_password', detail: 'pakai Kode Penyiapan' });
+    return s;
   },
 
   async login(body, req) {
     const { username, acc } = await verifyAdminPassword(body.username, body.password, req);
+    await audit(req, { actor: { type: 'admin', id: username, name: username }, action: 'admin.masuk' });
     return issueSession(username, acc.sessionVersion || 0);
   },
 
@@ -93,13 +104,16 @@ export default route({
     const password = requirePassword(body.newPassword, me.username);
     if (String(body.oldPassword) === password) throw new HttpError(400, 'Password baru harus berbeda.');
     const { ref } = await verifyAdminPassword(me.username, body.oldPassword, req);
-    return setAdminPassword(ref, me.username, password);
+    const s = await setAdminPassword(ref, me.username, password);
+    await audit(req, { actor: actorOf(me), action: 'admin.ganti_password' });
+    return s;
   },
 
   /** Keluarkan semua sesi admin (semua perangkat). */
   async logoutAll(body, req) {
     const me = await requireAdmin(req);
     await bumpSessions(me.ref);
+    await audit(req, { actor: actorOf(me), action: 'admin.keluar_semua' });
     return { ok: true };
   },
 
@@ -175,6 +189,7 @@ export default route({
     const storeId = await createStore({ name, createdBy: `admin:${me.username}` });
     try {
       const r = await addMember({ storeId, nickname, username, role: 'owner' });
+      await audit(req, { actor: actorOf(me), action: 'toko.dibuat', store: { id: storeId, name }, target: { uid: r.uid, username, name: nickname }, detail: 'Pemilik pertama' });
       return { storeId, ...r };
     } catch (e) {
       // Jangan tinggalkan toko tanpa Pemilik.
@@ -184,7 +199,7 @@ export default route({
   },
 
   async updateStore(body, req) {
-    await requireAdmin(req);
+    const me = await requireAdmin(req);
     const store = await requireStore(body.storeId);
     const cur = store.data();
     const name = str(body.name, 40) || cur.name;
@@ -196,42 +211,72 @@ export default route({
     }
     if (body.requireNewDeviceApproval !== undefined) settings.requireNewDeviceApproval = !!body.requireNewDeviceApproval;
     await store.ref.update({ name, settings });
+    const hh = String(settings.dayCutoffHour ?? 4).padStart(2, '0');
+    await audit(req, {
+      actor: actorOf(me),
+      action: 'toko.diubah',
+      store: { id: store.id, name },
+      detail: (cur.name !== name ? 'nama: ' + cur.name + ' → ' + name + '; ' : '') + 'ganti hari ' + hh + '.00; izin HP baru: ' + (settings.requireNewDeviceApproval ? 'wajib' : 'tidak'),
+    });
     return { ok: true };
   },
 
   /** Hapus toko beserta semua akun & data penjualannya. Wajib ketik nama toko. */
   async deleteStore(body, req) {
-    await requireAdmin(req);
+    const me = await requireAdmin(req);
     const store = await requireStore(body.storeId);
     if (str(body.confirmName, 40) !== store.data().name) throw new HttpError(400, 'Nama toko yang diketik tidak sama.');
+    const n = (await store.ref.collection('members').get()).size;
     await deleteStore(store.id);
+    await audit(req, { actor: actorOf(me), action: 'toko.dihapus', store: { id: store.id, name: store.data().name }, detail: n + ' akun ikut dihapus' });
     return { ok: true };
   },
 
   /* ---------------- Akun ---------------- */
 
   async addMember(body, req) {
-    await requireAdmin(req);
+    const me = await requireAdmin(req);
     const store = await requireStore(body.storeId);
-    return addMember({ storeId: store.id, nickname: str(body.nickname, 30), username: body.username, role: body.role });
+    const nickname = str(body.nickname, 30);
+    const r = await addMember({ storeId: store.id, nickname, username: body.username, role: body.role });
+    await audit(req, { actor: actorOf(me), action: 'akun.dibuat', store: { id: store.id, name: store.data().name }, target: { uid: r.uid, username: r.accountCode, name: nickname }, detail: body.role });
+    return r;
   },
 
   async resetPin(body, req) {
-    return memberAction(body, req, (sid, uid) => resetMemberPin(sid, uid));
+    return memberAction(body, req, 'akun.reset_pin', (sid, uid) => resetMemberPin(sid, uid));
   },
   async unlock(body, req) {
-    return memberAction(body, req, (sid, uid) => unlockMember(sid, uid));
+    return memberAction(body, req, 'akun.buka_kunci', (sid, uid) => unlockMember(sid, uid));
   },
   async rename(body, req) {
-    return memberAction(body, req, async (sid, uid) => ({ accountCode: await renameAccount(sid, uid, body.username) }));
+    return memberAction(body, req, 'akun.ganti_username', async (sid, uid) => ({ accountCode: await renameAccount(sid, uid, body.username) }), (o) => '→ ' + o.accountCode);
   },
   async setRole(body, req) {
-    return memberAction(body, req, (sid, uid) => setMemberRole(sid, uid, body.role));
+    return memberAction(body, req, 'akun.ubah_peran', (sid, uid) => setMemberRole(sid, uid, body.role), '→ ' + str(body.role, 20));
   },
   async revokeDevices(body, req) {
-    return memberAction(body, req, (sid, uid) => revokeDevices(uid, { storeId: sid }));
+    return memberAction(body, req, 'akun.keluarkan_hp', (sid, uid) => revokeDevices(uid, { storeId: sid }));
   },
   async removeMember(body, req) {
-    return memberAction(body, req, (sid, uid) => removeMember(sid, uid, { allowLastOwner: true }));
+    return memberAction(body, req, 'akun.dihapus', (sid, uid) => removeMember(sid, uid, { allowLastOwner: true }));
+  },
+
+  /* ---------------- Riwayat ---------------- */
+
+  /** Catatan audit terbaru (maks. 200). Lanjutkan dengan before = atMs entri terakhir. */
+  async auditLog(body, req) {
+    await requireAdmin(req);
+    const limit = Math.min(200, Math.max(1, Number(body.limit) || 100));
+    let q = firebase().db.collection('auditLogs').orderBy('atMs', 'desc').limit(limit);
+    const before = Number(body.before);
+    if (before > 0) q = q.startAfter(before);
+    const snap = await q.get();
+    return {
+      entries: snap.docs.map((d) => {
+        const e = d.data();
+        return { id: d.id, atMs: e.atMs, ip: e.ip, ok: e.ok, action: e.action, actor: e.actor, store: e.store, target: e.target, detail: e.detail };
+      }),
+    };
   },
 });

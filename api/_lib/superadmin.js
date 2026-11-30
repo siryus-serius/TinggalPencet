@@ -9,8 +9,9 @@ import crypto from 'node:crypto';
 import { firebase, FieldValue } from './firebase.js';
 import { HttpError } from './http.js';
 import { hashSecret, verifySecret, getPepper, dummyHash, safeEqual, sleep } from './crypto.js';
-import { checkLock, reserveAttempt, remainingAttempts, RESET_FIELDS } from './lockout.js';
-import { reserveIpAttempt, releaseIpAttempt } from './accounts.js';
+import { RESET_FIELDS } from './lockout.js';
+import { reserveIpAttempt, releaseIpAttempt, reserveLockAttempt, wrongAttemptError } from './accounts.js';
+import { audit } from './audit.js';
 import { normalizeAccountCode, isValidAccountCode, usernameProblem } from '../../src/lib/codes.js';
 import { passwordProblem } from '../../src/lib/pinpolicy.js';
 
@@ -50,6 +51,7 @@ export async function requireSetupCode(input, req) {
   const ipRef = await reserveIpAttempt(req);
   if (!safeEqual(String(input || '').trim(), setupCode)) {
     await sleep(FAIL_DELAY_MS);
+    await audit(req, { actor: { type: 'anon' }, action: 'kode_penyiapan.salah', ok: false });
     throw new HttpError(401, 'Kode Penyiapan salah.');
   }
   await releaseIpAttempt(ipRef);
@@ -105,36 +107,32 @@ function adminLockMessage(lock) {
   return `Terlalu banyak password salah. Coba lagi dalam ${min} menit.`;
 }
 
+/** Periksa password admin. Username yang tidak ada dijawab sama persis (lihat reserveLockAttempt). */
 export async function verifyAdminPassword(usernameInput, password, req) {
-  const { db } = firebase();
   const pepper = getPepper();
   const username = normalizeAccountCode(usernameInput);
   const ipRef = await reserveIpAttempt(req);
   const ref = isValidAccountCode(username) ? adminRef(username) : null;
-
-  const res = ref
-    ? await db.runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists) return null;
-        const acc = snap.data();
-        const lock = checkLock(acc, Date.now());
-        if (lock.locked) throw new HttpError(423, adminLockMessage(lock));
-        const reserved = reserveAttempt(acc, Date.now());
-        tx.update(ref, reserved);
-        return { acc, reserved };
-      })
-    : null;
-
-  if (!res) {
-    await dummyHash(pepper);
-    await sleep(FAIL_DELAY_MS);
-    throw new HttpError(401, WRONG);
+  let res;
+  try {
+    res = await reserveLockAttempt({ accRef: ref, scope: 'admin', name: username.slice(0, 64), lockMsg: adminLockMessage });
+  } catch (e) {
+    await audit(req, { actor: { type: 'anon' }, action: 'admin.masuk', ok: false, target: { username }, detail: 'terkunci' });
+    throw e;
   }
-  const ok = await verifySecret(String(password || ''), pepper, res.acc.passwordHash, res.acc.passwordSalt);
+
+  const ok = res.exists && (await verifySecret(String(password || ''), pepper, res.acc.passwordHash, res.acc.passwordSalt));
+  if (!res.exists) await dummyHash(pepper);
   if (!ok) {
     await sleep(FAIL_DELAY_MS);
-    const remaining = remainingAttempts(res.reserved);
-    throw new HttpError(401, remaining === 0 ? adminLockMessage(checkLock(res.reserved, Date.now())) : `${WRONG} Sisa ${remaining} kali.`);
+    await audit(req, {
+      actor: { type: 'anon' },
+      action: 'admin.masuk',
+      ok: false,
+      target: { username },
+      detail: res.exists ? `password salah (${res.reserved.failedCount}×)` : 'username tidak ada',
+    });
+    throw wrongAttemptError(WRONG, res.reserved, adminLockMessage);
   }
   await ref.update({ ...RESET_FIELDS, lastLoginAt: FieldValue.serverTimestamp() });
   await releaseIpAttempt(ipRef);

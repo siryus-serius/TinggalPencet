@@ -1,4 +1,5 @@
 import { angka, rupiah } from './format.js';
+import { BULAN, HARI, pad } from './dates.js';
 
 /**
  * Ubah dokumen hari ({items:{key:{menuId,name,price,qty}}}) jadi daftar item.
@@ -80,9 +81,41 @@ export function waText({ storeName, periodLabel, rows }) {
   return lines.join('\n');
 }
 
-function csvCell(v) {
-  const s = String(v);
+export function csvCell(v) {
+  let s = String(v);
+  // Cegah "formula injection": teks yang diawali = + - @ (atau tab/CR) dijalankan
+  // Excel sebagai rumus. Diberi awalan ' supaya tampil sebagai teks biasa.
+  // Angka (harga, cup, total) tidak diubah.
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[";\r\n,]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+/** "Teh Bapak!" -> "teh-bapak" (untuk nama file) */
+export function fileSlug(text, fallback = 'toko') {
+  const s = String(text || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  return s || fallback;
+}
+
+/**
+ * Nama file CSV: toko-tanggal-bulan-tahun-hari.
+ *   satu hari : teh-bapak-30-november-2026-senin.csv
+ *   sebulan   : teh-bapak-november-2026-sebulan.csv
+ */
+export function csvFileName(storeName, period) {
+  const toko = fileSlug(storeName);
+  if (period.date) {
+    const [y, m, d] = period.date.split('-').map(Number);
+    const hari = HARI[new Date(y, m - 1, d).getDay()];
+    return `${toko}-${pad(d)}-${BULAN[m - 1].toLowerCase()}-${y}-${hari.toLowerCase()}.csv`;
+  }
+  return `${toko}-${BULAN[period.month - 1].toLowerCase()}-${period.year}-sebulan.csv`;
 }
 
 /**

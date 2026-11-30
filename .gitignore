@@ -4,7 +4,7 @@
 *.local
 
 # Hasil backup & ekspor (berisi data penjualan asli)
-rekap-teh-*.csv
+*.csv
 backup-*.json
 
 # Build & dependensi
@@ -18,3 +18,6 @@ dev-dist/
 # Kunci service account Firebase - jangan pernah di-commit
 *service-account*.json
 *firebase-adminsdk*.json
+
+# Netlify
+.netlify/

@@ -1,6 +1,7 @@
 import { firebase, FieldValue } from './firebase.js';
 import { HttpError, clientIp } from './http.js';
-import { hashSecret, verifySecret, randomCode, randomTempPin, getPepper, dummyHash, ipKey, sleep } from './crypto.js';
+import { hashSecret, verifySecret, randomCode, randomTempPin, getPepper, dummyHash, ipKey, ghostKey, sleep } from './crypto.js';
+import { audit } from './audit.js';
 import { DEFAULT_MENU } from '../../src/lib/catalog.js';
 import { checkLock, reserveAttempt, remainingAttempts, RESET_FIELDS, checkIp, reserveIp, lockMessage } from './lockout.js';
 import { normalizeAccountCode, isValidAccountCode, usernameProblem, suggestUsername } from '../../src/lib/codes.js';
@@ -39,22 +40,41 @@ export async function releaseIpAttempt(ref) {
 /* Verifikasi PIN / Kode Pemulihan dengan penguncian                   */
 /* ------------------------------------------------------------------ */
 
-async function reserveAccountAttempt(accRef) {
+/**
+ * Pesan (hitung) satu percobaan SEBELUM rahasia diperiksa, dalam transaksi.
+ *
+ * Kalau akunnya tidak ada, percobaan dihitung di dokumen "bayangan"
+ * (rateLimits/ghost_…) dengan aturan yang sama. Dengan begitu jawaban untuk
+ * username yang tidak ada (pesan, "Sisa N kali", penguncian) sama persis dengan
+ * akun asli → orang luar tidak bisa mengecek username mana yang benar-benar ada.
+ *
+ * @returns {{exists:boolean, acc:object|null, reserved:object}}
+ */
+export async function reserveLockAttempt({ accRef, scope, name, lockMsg }) {
   const { db } = firebase();
+  const ghost = db.doc(`rateLimits/${ghostKey(scope, name, getPepper())}`);
   const now = Date.now();
   return db.runTransaction(async (tx) => {
-    const snap = await tx.get(accRef);
-    if (!snap.exists) return null;
-    const acc = snap.data();
-    const lock = checkLock(acc, now);
-    if (lock.locked) throw new HttpError(423, lockMessage(lock), { locked: lock.reason });
-    const reserved = reserveAttempt(acc, now);
-    tx.update(accRef, reserved);
-    return { acc, reserved };
+    const snap = accRef ? await tx.get(accRef) : null;
+    const exists = !!(snap && snap.exists);
+    const rec = exists ? snap.data() : (await tx.get(ghost)).data() || {};
+    const lock = checkLock(rec, now);
+    if (lock.locked) throw new HttpError(423, lockMsg(lock), { locked: lock.reason });
+    const reserved = reserveAttempt(rec, now);
+    if (exists) tx.update(accRef, reserved);
+    else tx.set(ghost, reserved, { merge: true });
+    return { exists, acc: exists ? rec : null, reserved };
   });
 }
 
-async function onFailure(acc, reserved) {
+/** Pesan seragam setelah rahasia salah (akun asli maupun bayangan). */
+export function wrongAttemptError(wrongMsg, reserved, lockMsg) {
+  const remaining = remainingAttempts(reserved);
+  const extra = remaining === 0 ? lockMsg(checkLock(reserved, Date.now())) : `Sisa ${remaining} kali sebelum dikunci.`;
+  return new HttpError(401, `${wrongMsg} ${extra}`, { remaining });
+}
+
+async function onFailure(acc, reserved, req) {
   const { db } = firebase();
   const writes = [
     db.doc(`users/${acc.uid}`).set(
@@ -66,6 +86,16 @@ async function onFailure(acc, reserved) {
     writes.push(db.doc(`stores/${acc.storeId}/members/${acc.uid}`).update({ locked: true }).catch(() => {}));
   }
   await Promise.all(writes);
+  if (remainingAttempts(reserved) === 0) {
+    await audit(req, {
+      actor: { type: 'anon' },
+      action: reserved.lockedByOwner ? 'akun.terkunci' : 'akun.terkunci_sementara',
+      ok: false,
+      store: { id: acc.storeId },
+      target: { uid: acc.uid, username: acc.accountCode, name: acc.nickname },
+      detail: `${reserved.failedCount}× PIN salah`,
+    });
+  }
 }
 
 /**
@@ -80,14 +110,14 @@ export async function verifyAccountSecret({ accountCode, secret, kind, req }) {
 
   const ipRef = await reserveIpAttempt(req);
   const accRef = isValidAccountCode(code) ? db.doc(`authAccounts/${code}`) : null;
-  const res = accRef ? await reserveAccountAttempt(accRef) : null;
-  if (!res) {
+  const { exists, acc, reserved } = await reserveLockAttempt({ accRef, scope: 'akun', name: code.slice(0, 64), lockMsg: lockMessage });
+
+  if (!exists) {
     await dummyHash(pepper);
     await sleep(FAIL_DELAY_MS);
-    throw new HttpError(401, wrongMsg);
+    throw wrongAttemptError(wrongMsg, reserved, lockMessage);
   }
 
-  const { acc, reserved } = res;
   let ok = false;
   let usedTemp = false;
   if (kind === 'pin') {
@@ -101,11 +131,9 @@ export async function verifyAccountSecret({ accountCode, secret, kind, req }) {
   }
 
   if (!ok) {
-    await onFailure(acc, reserved);
+    await onFailure({ ...acc, accountCode: code }, reserved, req);
     await sleep(FAIL_DELAY_MS);
-    const remaining = remainingAttempts(reserved);
-    const extra = remaining === 0 ? lockMessage(checkLock(reserved, Date.now())) : `Sisa ${remaining} kali sebelum dikunci.`;
-    throw new HttpError(401, `${wrongMsg} ${extra}`, { remaining });
+    throw wrongAttemptError(wrongMsg, reserved, lockMessage);
   }
 
   await accRef.update({ ...RESET_FIELDS, lastLoginAt: FieldValue.serverTimestamp() });

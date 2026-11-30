@@ -29,9 +29,18 @@ Rancangan lengkap: [RANCANGAN.md](RANCANGAN.md). Versi lama (offline, satu HP) d
 - Opsi toko **"HP baru perlu diizinkan"**: HP baru menunggu sampai Pemilik menekan IZINKAN.
 - Lupa PIN → Pemilik menekan **Reset PIN** (PIN awal baru, berlaku 24 jam atau sampai diganti). Pemilik lupa PIN → Pemilik kedua, atau **Kode Pemulihan**.
 
+## 🛡️ Keamanan (dicek terhadap OWASP Top 10)
+
+- **Akses**: semua aksi dicek di server + `firestore.rules`. Data PIN, admin, dan catatan audit tidak bisa dibaca aplikasi.
+- **Login**: jawaban untuk username yang tidak ada **sama persis** dengan akun asli (termasuk "Sisa N kali" & penguncian), jadi orang luar tidak bisa mengecek username mana yang ada.
+- **Catatan audit**: setiap tindakan admin & Pemilik, login admin, akun terkunci, Kode Penyiapan salah → `/admin` → **RIWAYAT**. Tanpa PIN/password; IP disimpan sebagai sidik (hash).
+- **Header**: Content-Security-Policy, HSTS, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy (`vercel.json`, salinannya di `public/_headers` untuk Netlify; tes memastikan keduanya sama). `npm run preview` memakai header yang sama untuk diuji lokal.
+- **CSV**: teks yang diawali `= + - @` diberi awalan `'` (cegah formula Excel). Nama file: `toko-tanggal-bulan-tahun-hari.csv`.
+- **Setelah deploy**: aktifkan **App Check** (Firebase → App Check → reCAPTCHA Enterprise → isi `VITE_RECAPTCHA_SITE_KEY`, lalu `APP_CHECK_REQUIRED=true`).
+
 ## 🔒 Privasi: nomor WA
 
-**Nomor WA tidak ditulis di kode, README, `.env`, maupun Vercel.** Setiap akun mengisinya sendiri di **LAINNYA → NOMOR WA SAYA** (maks. 10, bisa tempel banyak sekaligus).
+**Nomor WA tidak ditulis di kode, README, `.env`, maupun Environment Variables hosting.** Setiap akun mengisinya sendiri di **LAINNYA → NOMOR WA SAYA** (maks. 10, bisa tempel banyak sekaligus).
 
 | | |
 |---|---|
@@ -89,6 +98,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 npm install
 npm run dev        # situs + /api sekaligus; buka alamat "Network" dari HP di Wi-Fi yang sama
+npm run build && npm run preview   # tiruan produksi: hasil build + /api + header keamanan (port 4173)
 npm test           # uji unit (aturan PIN, penguncian, rekap, CSV, nomor HP, …)
 npm run test:rules # uji firestore.rules di emulator (perlu firebase-tools + Java)
 ```
@@ -105,30 +115,41 @@ npm run test:rules # uji firestore.rules di emulator (perlu firebase-tools + Jav
 
 ---
 
-## Deploy ke Vercel
+## Deploy ke Vercel (sekarang)
 
-1. Push ke GitHub (pastikan `.env.local` dan file JSON service account **tidak** ikut).
-2. vercel.com → **Add New → Project** → import repo. Pengaturan build sudah ada di `vercel.json`; folder `api/` otomatis jadi Serverless Functions.
-3. **Settings → Environment Variables** → isi semua variabel dari `.env.example`. → **Redeploy**.
-4. Selalu pakai alamat utama (mis. `rekap-teh.vercel.app`), bukan alamat preview.
+1. Push ke GitHub (pastikan `.env.local` dan file JSON service account **tidak** ikut). Vercel otomatis deploy setiap push.
+2. vercel.com → proyek → **Settings → Environment Variables** → tempel isi `.env.local` (bisa sekaligus) → centang **Production** → **Save**.
+3. **Deployments** → deploy terbaru → **⋯ → Redeploy** (wajib setelah mengisi variabel, karena `VITE_…` dimasukkan saat build).
+4. Selalu pakai alamat utama (mis. `rekap-teh.vercel.app`), bukan alamat preview. Admin: `…/admin`.
 5. Di HP: buka alamat itu di Chrome → ⋮ → **Tambahkan ke layar utama**.
 
-> Vercel Hobby (gratis) untuk penggunaan non-komersial. Alternatif gratis yang mengizinkan komersial: Netlify / Cloudflare (perlu menyesuaikan folder `api/`).
+Pengaturan: `vercel.json` (header keamanan + `/admin`); folder `api/` otomatis jadi fungsi server.
+
+> ⚠️ **Vercel Hobby (gratis) hanya untuk non-komersial.** Kalau sudah dipakai berjualan untuk orang lain/berbayar, pindah ke Netlify (di bawah) — sudah disiapkan.
+
+### Pindah ke Netlify nanti (gratis, boleh komersial, tanpa kartu kredit)
+
+1. [app.netlify.com](https://app.netlify.com) → daftar pakai akun GitHub → **Add new project → Import an existing project → GitHub** → pilih repo → **Deploy** (pengaturan sudah ada di `netlify.toml`).
+2. **Project configuration → Environment variables → Import from a .env file** → tempel isi `.env.local`.
+3. **Deploys → Trigger deploy → Deploy site**. Setelah jalan, hapus proyek di Vercel.
+
+Fungsi `netlify/functions/` membungkus `api/*.js` yang sama; header di `public/_headers`. `npm run preview` meniru Netlify.
 
 ### Kalau kunci rahasia bocor
 
 | Yang bocor | Tindakan |
 |---|---|
-| `FIREBASE_SERVICE_ACCOUNT` | Firebase → Service accounts → hapus kunci lama, buat baru, ganti di Vercel, redeploy |
-| `SETUP_CODE` | Ganti di Vercel, redeploy. Kode ini bisa dipakai membuat admin pertama **dan mengganti password admin** — segera ganti, lalu ganti password admin |
-| `PIN_PEPPER` | Ganti di Vercel, redeploy → **semua PIN lama tidak berlaku**: Pemilik pakai Kode Pemulihan, lalu Reset PIN anggota |
+| `FIREBASE_SERVICE_ACCOUNT` | Firebase → Service accounts → hapus kunci lama, buat baru, ganti di hosting (Vercel/Netlify), deploy ulang |
+| `SETUP_CODE` | Ganti di hosting, deploy ulang. Kode ini bisa dipakai membuat admin pertama **dan mengganti password admin**. Segera ganti, lalu ganti password admin |
+| `PIN_PEPPER` | Ganti di hosting, deploy ulang → **semua PIN & password admin lama tidak berlaku**: admin pakai "Lupa password", lalu Reset PIN semua akun |
 
 ---
 
 ## Struktur
 
 ```
-api/                Vercel Functions
+api/                fungsi server (Vercel memakai langsung; juga npm run dev / preview)
+netlify/            adapter + fungsi untuk pindah ke Netlify nanti
   auth.js           buat toko, masuk, ganti PIN, pemulihan, keluarkan HP
   admin.js          anggota, reset PIN, buka kunci, peran, izin HP (Pemilik)
   superadmin.js     halaman /admin: semua toko & akun (admin aplikasi)

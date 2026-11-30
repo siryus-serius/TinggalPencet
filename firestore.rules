@@ -25,6 +25,8 @@ service cloud.firestore {
     match /authAccounts/{doc} { allow read, write: if false; }
     match /rateLimits/{doc}   { allow read, write: if false; }
     match /meta/{doc}         { allow read, write: if false; }
+    match /adminAccounts/{doc} { allow read, write: if false; } // akun admin aplikasi
+    match /auditLogs/{doc}    { allow read, write: if false; } // catatan audit
 
     // ---------- Akun ----------
     match /users/{uid} {

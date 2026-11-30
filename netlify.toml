@@ -1,0 +1,15 @@
+# Deploy ke Netlify (paket gratis, boleh komersial, tanpa kartu kredit).
+# Header keamanan: public/_headers · Rewrite /admin: public/_redirects
+# Fungsi server /api/*: netlify/functions/ (membungkus api/*.js yang sama)
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+  # firebase-admin dipasang apa adanya (tidak di-bundle) supaya aman.
+  external_node_modules = ["firebase-admin"]
