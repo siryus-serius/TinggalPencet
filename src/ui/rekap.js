@@ -1,5 +1,5 @@
 import { h, mount, pageHead, backButton, downloadFile, toast, field } from './dom.js';
-import { businessDate, longDate, monthLabel, shiftMonth, daysInMonth, pad, parseKey, canEditDate, BULAN } from '../lib/dates.js';
+import { todayKey, longDate, monthLabel, shiftMonth, daysInMonth, pad, parseKey, canEditDate, BULAN } from '../lib/dates.js';
 import { angka, rupiah } from '../lib/format.js';
 import { aggregateByMenu, aggregateByDay, totals, waText, buildCsv, csvFileName } from '../lib/report.js';
 import { maskPhone, normalizePhone, formatPhone } from '../lib/phone.js';
@@ -9,7 +9,7 @@ import { watchContacts } from '../data/contacts.js';
 /** Tab REKAP. ctx: { S, onEditDate(date), onGoContacts() } */
 export function mountRekap(container, ctx) {
   let S = ctx.S;
-  const today = () => businessDate(new Date(), S.store?.settings?.dayCutoffHour ?? 4);
+  const today = () => todayKey();
   const t = parseKey(today());
   let y = t.getFullYear();
   let m = t.getMonth() + 1;

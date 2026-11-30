@@ -11,13 +11,9 @@ export function isDateKey(k) {
   return typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k);
 }
 
-/**
- * Tanggal "hari dagang": jualan sebelum jam ganti hari dihitung ke hari sebelumnya.
- * cutoffHour 4 → jam 01:30 tanggal 10 masuk ke tanggal 9.
- */
-export function businessDate(now = new Date(), cutoffHour = 4) {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() - cutoffHour, now.getMinutes());
-  return dateKey(d);
+/** Tanggal hari ini menurut kalender HP (ganti hari tepat jam 00.00). */
+export function todayKey(now = new Date()) {
+  return dateKey(now);
 }
 
 export function parseKey(k) {

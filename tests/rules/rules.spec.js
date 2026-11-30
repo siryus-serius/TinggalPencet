@@ -35,7 +35,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'users', 'bapak', 'devices', 'dStolen'), { status: 'revoked' });
     await setDoc(doc(db, 'users', 'bapak', 'devices', 'dNew'), { status: 'pending' });
     await setDoc(doc(db, 'users', 'owner1', 'private', 'settings'), { waContacts: [{ label: 'A', number: '6281234567890' }] });
-    await setDoc(doc(db, 'stores', SID), { name: 'Teh', settings: { dayCutoffHour: 4 } });
+    await setDoc(doc(db, 'stores', SID), { name: 'Teh', settings: { requireNewDeviceApproval: false } });
     await setDoc(doc(db, 'authAccounts', 'bapak.abcd'), { uid: 'bapak', pinHash: 'x' });
     await setDoc(doc(db, 'stranger', 'x'), { a: 1 });
   });

@@ -1,6 +1,6 @@
 import { h, mount, flash, pageHead, backButton, confirmBig } from './dom.js';
 import { groupTiers } from '../lib/catalog.js';
-import { businessDate, longDate } from '../lib/dates.js';
+import { todayKey, longDate } from '../lib/dates.js';
 import { angka, rupiah } from '../lib/format.js';
 import { itemsOfDay, qtyByMenu } from '../lib/report.js';
 import { watchDay, changeQty, itemKey, getRejected, clearRejected, onRejectedChange } from '../data/sales.js';
@@ -25,7 +25,7 @@ export function mountCatat(container, ctx) {
   mount(container, h('div', { class: 'screen with-nav' }, syncBar, body));
 
   function currentBusinessDate() {
-    return businessDate(new Date(), S.store?.settings?.dayCutoffHour ?? 4);
+    return todayKey();
   }
 
   function listenDay() {
@@ -249,7 +249,7 @@ export function mountCatat(container, ctx) {
       const menuChanged = nextS.menu !== lastMenu;
       S = nextS;
       lastMenu = S.menu;
-      checkNewDay(); // jam ganti hari mungkin diubah Pemilik
+      checkNewDay(); // sudah lewat tengah malam?
       if (!menuChanged) return;
       if (tierPrice == null) renderTiers();
       else renderMenu();

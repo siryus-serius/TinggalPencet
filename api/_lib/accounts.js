@@ -345,7 +345,7 @@ export async function revokeDevices(uid, { exceptDid, storeId } = {}) {
 /* aplikasi (/api/superadmin).                                         */
 /* ------------------------------------------------------------------ */
 
-export const DEFAULT_SETTINGS = { dayCutoffHour: 4, requireNewDeviceApproval: false };
+export const DEFAULT_SETTINGS = { requireNewDeviceApproval: false };
 
 /** Buat toko baru berisi menu awal. */
 export async function createStore({ name, createdBy }) {

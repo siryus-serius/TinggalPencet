@@ -355,13 +355,6 @@ function storeDetail(storeId) {
   const s = findStore(storeId);
   if (!s) return renderDashboard();
   const fName = field({ label: 'NAMA TOKO', value: s.name, maxlength: '40' });
-  const cutoff = h('select', {},
-    Array.from({ length: 9 }, (_, i) => {
-      const o = h('option', { value: String(i) }, `${String(i).padStart(2, '0')}.00`);
-      if ((s.settings.dayCutoffHour ?? 4) === i) o.selected = true;
-      return o;
-    }),
-  );
   const approval = h('select', {},
     h('option', { value: 'no' }, 'Tidak — HP baru langsung bisa dipakai'),
     h('option', { value: 'yes' }, 'Wajib izin Pemilik'),
@@ -373,7 +366,6 @@ function storeDetail(storeId) {
       await call('updateStore', {
         storeId,
         name: fName.input.value.trim(),
-        dayCutoffHour: Number(cutoff.value),
         requireNewDeviceApproval: approval.value === 'yes',
       });
       await load();
@@ -394,8 +386,6 @@ function storeDetail(storeId) {
     h('h2', { class: 'section' }, 'Pengaturan'),
     h('div', { class: 'stack' },
       fName.el,
-      h('div', { class: 'field' }, h('label', {}, 'JAM GANTI HARI DAGANG'), cutoff,
-        h('div', { class: 'hint' }, 'Jualan sebelum jam ini dihitung ke hari sebelumnya.')),
       h('div', { class: 'field' }, h('label', {}, 'HP BARU PERLU DIIZINKAN?'), approval),
       save,
     ),

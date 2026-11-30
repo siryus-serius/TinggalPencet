@@ -12,10 +12,10 @@ Rancangan lengkap: [RANCANGAN.md](RANCANGAN.md). Versi lama (offline, satu HP) d
 - **Catat**: pilih harga → ketuk menu = +1, tombol merah = −1. Layar tetap menyala. Status 🟢 Tersimpan / 🟠 Belum terkirim (offline) / 🔴 Ditolak.
 - **Rekap**: ◀ bulan ▶, kisi tanggal, 1 bulan penuh (per menu / per hari), total cup & uang, CSV untuk Excel.
 - **Kirim WA**: ke nomor tersimpan (satu per satu, bertanda ✅), ke nomor yang diketik untuk **sekali kirim** (tidak disimpan), atau ke grup.
-- **Hari dagang**: jualan lewat tengah malam tetap masuk ke hari yang benar (default ganti jam 04.00).
+- **Tanggal**: mengikuti kalender HP, ganti hari tepat jam 00.00.
 - **Koreksi**: Pencatat bisa mengubah 3 hari terakhir; Pemilik tanggal mana pun.
 - **Halaman admin** (`/admin`): username + password. Lihat semua toko & akun, buat/hapus toko, ubah nama & pengaturan toko, reset PIN, buka kunci, ganti username, ubah peran, keluarkan HP, hapus akun. Admin **tidak** bisa melihat data penjualan atau nomor WA.
-- **Kelola (Pemilik)**: anggota & username, reset PIN, buka kunci, atur menu, izin HP baru, backup & pulihkan. (Jam ganti hari 04.00 dan izin HP baru = tidak wajib; diatur langsung di Firestore `stores/{id}.settings` bila perlu.)
+- **Kelola (Pemilik)**: anggota & username, reset PIN, buka kunci, atur menu, izin HP baru, backup & pulihkan. (Nama toko & izin HP baru diatur admin di `/admin`.)
 - Harga tersimpan di setiap catatan → mengubah harga tidak mengubah rekap lama.
 
 ## 🔐 Akun & PIN

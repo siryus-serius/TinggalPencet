@@ -204,19 +204,13 @@ export default route({
     const cur = store.data();
     const name = str(body.name, 40) || cur.name;
     const settings = { ...(cur.settings || {}) };
-    if (body.dayCutoffHour !== undefined) {
-      const h = Number(body.dayCutoffHour);
-      if (!Number.isInteger(h) || h < 0 || h > 8) throw new HttpError(400, 'Jam ganti hari harus 00–08.');
-      settings.dayCutoffHour = h;
-    }
     if (body.requireNewDeviceApproval !== undefined) settings.requireNewDeviceApproval = !!body.requireNewDeviceApproval;
     await store.ref.update({ name, settings });
-    const hh = String(settings.dayCutoffHour ?? 4).padStart(2, '0');
     await audit(req, {
       actor: actorOf(me),
       action: 'toko.diubah',
       store: { id: store.id, name },
-      detail: (cur.name !== name ? 'nama: ' + cur.name + ' → ' + name + '; ' : '') + 'ganti hari ' + hh + '.00; izin HP baru: ' + (settings.requireNewDeviceApproval ? 'wajib' : 'tidak'),
+      detail: (cur.name !== name ? 'nama: ' + cur.name + ' → ' + name + '; ' : '') + 'izin HP baru: ' + (settings.requireNewDeviceApproval ? 'wajib' : 'tidak'),
     });
     return { ok: true };
   },

@@ -1,18 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { businessDate, canEditDate, daysBetween, shiftMonth, daysInMonth } from '../../src/lib/dates.js';
+import { todayKey, canEditDate, daysBetween, shiftMonth, daysInMonth } from '../../src/lib/dates.js';
 import { normalizePhone, maskPhone, formatPhone, parseManyContacts, validateContacts } from '../../src/lib/phone.js';
 import { pinProblem } from '../../src/lib/pinpolicy.js';
 import { normalizeAccountCode, isValidAccountCode, displayAccountCode, slugNickname, normalizeRecoveryCode, usernameProblem, suggestUsername } from '../../src/lib/codes.js';
 import { aggregateByMenu, aggregateByDay, totals, buildCsv, waText, qtyByMenu, itemsOfDay, csvCell, csvFileName, fileSlug } from '../../src/lib/report.js';
 import { groupTiers, DEFAULT_MENU } from '../../src/lib/catalog.js';
 
-test('hari dagang: sebelum jam ganti hari masuk ke kemarin', () => {
-  assert.equal(businessDate(new Date(2026, 10, 10, 1, 30), 4), '2026-11-09');
-  assert.equal(businessDate(new Date(2026, 10, 10, 4, 0), 4), '2026-11-10');
-  assert.equal(businessDate(new Date(2026, 10, 10, 23, 59), 4), '2026-11-10');
-  assert.equal(businessDate(new Date(2026, 0, 1, 2, 0), 4), '2025-12-31');
-  assert.equal(businessDate(new Date(2026, 10, 10, 0, 10), 0), '2026-11-10');
+test('tanggal catatan = tanggal kalender (ganti hari jam 00.00)', () => {
+  assert.equal(todayKey(new Date(2026, 10, 9, 23, 59)), '2026-11-09');
+  assert.equal(todayKey(new Date(2026, 10, 10, 0, 0)), '2026-11-10');
+  assert.equal(todayKey(new Date(2026, 10, 10, 1, 30)), '2026-11-10');
+  assert.equal(todayKey(new Date(2026, 0, 1, 0, 5)), '2026-01-01');
 });
 
 test('hak koreksi tanggal', () => {
