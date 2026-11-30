@@ -17,7 +17,11 @@ export function firebase() {
     }
     let sa;
     try {
-      sa = JSON.parse(raw);
+      // Terima nilai yang masih diapit tanda kutip ('{…}' / "{…}") hasil tempel dari .env.
+      let text = raw.trim();
+      if (/^(['"]).*\1$/s.test(text) && text[1] === '{') text = text.slice(1, -1);
+      sa = JSON.parse(text);
+      if (typeof sa === 'string') sa = JSON.parse(sa);
     } catch {
       const e = new Error('FIREBASE_SERVICE_ACCOUNT bukan JSON yang valid (harus satu baris).');
       e.config = true;
