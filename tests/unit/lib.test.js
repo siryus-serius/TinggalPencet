@@ -137,9 +137,22 @@ test('CSV: kolom tanggal, pemisah ;, BOM, baris TOTAL', () => {
 
 test('teks WA', () => {
   const t = waText({ storeName: 'Teh Bapak', periodLabel: 'Senin, 9 November 2026', rows: aggregateByMenu([days[0]]) });
-  assert.match(t, /\*LAPORAN PENJUALAN TEH BAPAK\*/);
-  assert.match(t, /3 cup x Rp 15\.000|3 cup x Rp 5\.000/);
-  assert.match(t, /TOTAL UANG : Rp 15\.000/);
+  assert.ok(t.startsWith('*LAPORAN PENJUALAN*\n*TEH BAPAK*\nSenin, 9 November 2026\n```\n'));
+  assert.ok(t.endsWith('\n```'));
+  assert.match(t, /Total \(Rp\) +15\.000/);
+  assert.doesNotMatch(t, /\p{Extended_Pictographic}/u, 'tanpa emoji');
+  // Semua baris di blok monospace maks. 30 huruf; baris berangka rata kanan (tepat 30).
+  const block = t.split('```')[1].split('\n').filter(Boolean);
+  block.forEach((l) => assert.ok(l.length <= 30, `terlalu panjang: "${l}"`));
+  block.filter((l) => /\d$/.test(l)).forEach((l) => assert.equal(l.length, 30, `tidak rata kanan: "${l}"`));
+});
+
+test('teks WA: nama menu panjang dipotong rapi', () => {
+  const rows = [{ name: 'Teh Herbal Racikan Spesial Nenek Moyang Kita', price: 20000, cup: 12, total: 240000 }];
+  const t = waText({ storeName: 'Teh Bapak', periodLabel: 'Bulan November 2026', rows });
+  const block = t.split('```')[1].split('\n').filter(Boolean);
+  block.forEach((l) => assert.ok(l.length <= 30, `terlalu panjang: "${l}"`));
+  assert.ok(block.includes('   12 x 20.000         240.000'), block.join('\n'));
 });
 
 test('kartu harga dari menu aktif', () => {

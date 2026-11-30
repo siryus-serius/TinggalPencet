@@ -65,20 +65,65 @@ export function totals(rows) {
   return rows.reduce((t, r) => ({ cup: t.cup + r.cup, total: t.total + r.total }), { cup: 0, total: 0 });
 }
 
+/** Lebar baris di blok monospace WA (muat di layar HP tanpa terpotong). */
+export const WA_WIDTH = 30;
+
+/** "kiri" ... "kanan" rata kiri-kanan dalam lebar tertentu. */
+function lr(left, right, width = WA_WIDTH) {
+  const gap = width - left.length - right.length;
+  return gap >= 1 ? left + ' '.repeat(gap) + right : `${left}\n${' '.repeat(Math.max(0, width - right.length))}${right}`;
+}
+
+/** Potong ke beberapa baris maks. `width` huruf, per kata. */
+function wrap(text, width, indent = '') {
+  const out = [];
+  let line = '';
+  for (const word of String(text).split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length > width && line) {
+      out.push(line);
+      line = indent + word;
+    } else line = next;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+/**
+ * Teks laporan WhatsApp, tanpa emoji. Rincian di blok monospace (```) supaya angka rata kanan:
+ *
+ *   *LAPORAN PENJUALAN*
+ *   *TEH BAPAK*
+ *   Selasa, 1 Desember 2026
+ *   ```
+ *   1. Royal Artisan Blend
+ *      1 x 20.000          20.000
+ *   ------------------------------
+ *   Total cup                    1
+ *   Total (Rp)              20.000
+ *   ```
+ */
 export function waText({ storeName, periodLabel, rows }) {
   const t = totals(rows);
-  const lines = [];
-  lines.push(`*LAPORAN PENJUALAN${storeName ? ' ' + storeName.toUpperCase() : ' TEH'}*`);
-  lines.push(`📅 ${periodLabel}`);
-  lines.push('------------------------------');
+  const line = '-'.repeat(WA_WIDTH);
+  const body = [];
   rows.forEach((r, i) => {
-    lines.push(`${i + 1}. ${r.name}`);
-    lines.push(`    ${angka(r.cup)} cup x ${rupiah(r.price)} = *${rupiah(r.total)}*`);
+    const no = `${i + 1}. `;
+    wrap(r.name, WA_WIDTH - no.length).forEach((part, k) => body.push((k === 0 ? no : ' '.repeat(no.length)) + part));
+    body.push(lr(`${' '.repeat(no.length)}${angka(r.cup)} x ${angka(r.price)}`, angka(r.total)));
   });
-  lines.push('------------------------------');
-  lines.push(`🧋 *TOTAL CUP : ${angka(t.cup)} cup*`);
-  lines.push(`💰 *TOTAL UANG : ${rupiah(t.total)}*`);
-  return lines.join('\n');
+  body.push(line);
+  body.push(lr('Total cup', angka(t.cup)));
+  body.push(lr('Total (Rp)', angka(t.total)));
+
+  return [
+    '*LAPORAN PENJUALAN*',
+    `*${(storeName || 'Toko Teh').toUpperCase()}*`,
+    periodLabel,
+    '```',
+    ...body,
+    '```',
+  ].join('\n');
 }
 
 export function csvCell(v) {
