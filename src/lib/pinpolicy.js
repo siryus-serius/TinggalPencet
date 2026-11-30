@@ -32,3 +32,20 @@ export function pinProblem(pin) {
   if (COMMON.has(pin)) return 'PIN ini terlalu mudah ditebak.';
   return null;
 }
+
+/* ---------------- Password admin aplikasi ---------------- */
+const COMMON_PASSWORDS = new Set([
+  'password', 'password1', 'password123', 'passw0rd', '1234567890', '0123456789', '12345678910',
+  'qwertyuiop', 'qwerty12345', 'admin12345', 'administrator', 'iloveyou12', 'abcdefghij', 'abc1234567',
+]);
+
+/** Pesan kesalahan password admin, atau null kalau boleh. */
+export function passwordProblem(pw, username = '') {
+  const s = String(pw ?? '');
+  if (s.length < 10) return 'Password minimal 10 karakter.';
+  if (s.length > 128) return 'Password maksimal 128 karakter.';
+  if (/^(.)\1+$/.test(s)) return 'Password tidak boleh satu karakter berulang.';
+  if (COMMON_PASSWORDS.has(s.toLowerCase())) return 'Password terlalu umum. Pilih yang lain.';
+  if (username && s.toLowerCase().includes(String(username).toLowerCase())) return 'Password tidak boleh memuat username.';
+  return null;
+}

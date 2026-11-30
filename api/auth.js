@@ -1,20 +1,15 @@
-// POST /api/auth  { action: 'setup' | 'login' | 'changePin' | 'recover' | 'logoutAll' | 'revokeDevice', ... }
+// POST /api/auth  { action: 'login' | 'changePin' | 'recover' | 'logoutAll' | 'revokeDevice', ... }
 import { route, HttpError, requireAppCheck, requireUser, requireDeviceId, str } from './_lib/http.js';
 import { firebase, FieldValue } from './_lib/firebase.js';
-import { getPepper, safeEqual, sleep } from './_lib/crypto.js';
 import {
-  reserveIpAttempt,
-  releaseIpAttempt,
   verifyAccountSecret,
   pinFields,
   recoveryFields,
-  createAccount,
   registerDevice,
   revokeDevices,
 } from './_lib/accounts.js';
 import { pinProblem } from '../src/lib/pinpolicy.js';
 import { displayAccountCode, displayRecoveryCode, normalizeRecoveryCode } from '../src/lib/codes.js';
-import { DEFAULT_MENU } from '../src/lib/catalog.js';
 
 function requireGoodPin(pin) {
   const p = pinProblem(String(pin || ''));
@@ -27,65 +22,7 @@ async function tokenFor(uid, did) {
 }
 
 export default route({
-  /** Buat toko + akun Pemilik pertama. Hanya sekali, perlu SETUP_CODE. */
-  async setup(body, req) {
-    await requireAppCheck(req);
-    getPepper();
-    const setupCode = process.env.SETUP_CODE;
-    if (!setupCode || setupCode.length < 8) {
-      const e = new Error('SETUP_CODE belum diisi (min. 8 karakter).');
-      e.config = true;
-      throw e;
-    }
-    const did = requireDeviceId(body.deviceId);
-    const label = str(body.deviceLabel, 60) || 'HP';
-    const nickname = str(body.nickname, 30);
-    const storeName = str(body.storeName, 40) || 'Toko Teh';
-    if (!nickname) throw new HttpError(400, 'Nama panggilan belum diisi.');
-    const pin = requireGoodPin(body.pin);
-
-    const ipRef = await reserveIpAttempt(req);
-    if (!safeEqual(String(body.setupCode || '').trim(), setupCode)) {
-      await sleep(800);
-      throw new HttpError(401, 'Kode Penyiapan salah.');
-    }
-    await releaseIpAttempt(ipRef);
-
-    const { db } = firebase();
-    const metaRef = db.doc('meta/setup');
-    const storeRef = db.collection('stores').doc();
-    await db.runTransaction(async (tx) => {
-      const m = await tx.get(metaRef);
-      if (m.exists) throw new HttpError(409, 'Toko sudah pernah dibuat. Minta Pemilik membuatkan akun untuk Anda.');
-      tx.set(metaRef, { storeId: storeRef.id, createdAt: FieldValue.serverTimestamp() });
-      tx.set(storeRef, {
-        name: storeName,
-        settings: { dayCutoffHour: 4, requireNewDeviceApproval: false },
-        createdAt: FieldValue.serverTimestamp(),
-      });
-    });
-
-    const batch = db.batch();
-    DEFAULT_MENU.forEach((m) => batch.set(storeRef.collection('menu').doc(m.id), m));
-    await batch.commit();
-
-    const rec = await recoveryFields();
-    const { uid, code } = await createAccount({
-      storeId: storeRef.id,
-      nickname,
-      role: 'owner',
-      secretFields: await pinFields(pin),
-      extraFields: rec.fields,
-    });
-    await registerDevice({ uid, storeId: storeRef.id, role: 'owner', displayName: nickname, did, label, skipApproval: true });
-    return {
-      token: await tokenFor(uid, did),
-      accountCode: displayAccountCode(code),
-      recoveryCode: displayRecoveryCode(rec.recoveryCode),
-    };
-  },
-
-  /** Masuk: Kode Akun + PIN. */
+  /** Masuk: username + PIN. */
   async login(body, req) {
     await requireAppCheck(req);
     const did = requireDeviceId(body.deviceId);
@@ -133,7 +70,7 @@ export default route({
     return { ok: true };
   },
 
-  /** Pemilik lupa PIN: Kode Akun + Kode Pemulihan → PIN baru. */
+  /** Pemilik lupa PIN: username + Kode Pemulihan → PIN baru. */
   async recover(body, req) {
     await requireAppCheck(req);
     const did = requireDeviceId(body.deviceId);

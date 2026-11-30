@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { businessDate, canEditDate, daysBetween, shiftMonth, daysInMonth } from '../../src/lib/dates.js';
 import { normalizePhone, maskPhone, formatPhone, parseManyContacts, validateContacts } from '../../src/lib/phone.js';
 import { pinProblem } from '../../src/lib/pinpolicy.js';
-import { normalizeAccountCode, isValidAccountCode, displayAccountCode, slugNickname, normalizeRecoveryCode } from '../../src/lib/codes.js';
+import { normalizeAccountCode, isValidAccountCode, displayAccountCode, slugNickname, normalizeRecoveryCode, usernameProblem, suggestUsername } from '../../src/lib/codes.js';
 import { aggregateByMenu, aggregateByDay, totals, buildCsv, waText, qtyByMenu, itemsOfDay } from '../../src/lib/report.js';
 import { groupTiers, DEFAULT_MENU } from '../../src/lib/catalog.js';
 
@@ -77,9 +77,22 @@ test('kode akun', () => {
   assert.equal(slugNickname('   '), 'akun');
   assert.equal(normalizeAccountCode(' Bapak.7QK3 '), 'bapak.7qk3');
   assert.ok(isValidAccountCode('bapak.7qk3'));
-  assert.ok(!isValidAccountCode('bapak7qk3'));
+  assert.ok(isValidAccountCode('bapak7qk3')); // sekarang sah sebagai username
   assert.ok(!isValidAccountCode('../x.abcd'));
-  assert.equal(displayAccountCode('bapak.7qk3'), 'bapak.7QK3');
+  assert.equal(displayAccountCode('bapak.7qk3'), 'bapak.7qk3');
+});
+
+test('username', () => {
+  assert.equal(normalizeAccountCode(' @Bapak '), 'bapak');
+  for (const ok of ['bapak', 'admin', 'pak.budi', 'budi_2', 'abc', 'admin.6xfh']) {
+    assert.equal(usernameProblem(ok), null, `seharusnya boleh: ${ok}`);
+    assert.ok(isValidAccountCode(ok));
+  }
+  for (const bad of ['ab', 'pak budi', 'budi!', '.budi', 'budi.', 'pa..k', 'a'.repeat(21), '../x', 'Bapak']) {
+    assert.ok(usernameProblem(bad), `seharusnya ditolak: ${bad}`);
+  }
+  assert.equal(suggestUsername('Pak Budi!'), 'pakbudi');
+  assert.equal(suggestUsername('Al'), 'al1');
   assert.equal(normalizeRecoveryCode('abcd-efgh jkmn'), 'ABCDEFGHJKMN');
 });
 

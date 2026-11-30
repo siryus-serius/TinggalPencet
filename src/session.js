@@ -2,7 +2,7 @@
 import { onAuthStateChanged, signInWithCustomToken, signOut } from 'firebase/auth';
 import { doc, collection, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from './firebase.js';
-import { getDeviceId, deviceLabel } from './device.js';
+import { getDeviceId, deviceLabel, getSavedAccountCode, saveAccountCode } from './device.js';
 
 export const S = {
   phase: 'boot', // boot | login | loading | pending | changePin | app
@@ -124,6 +124,8 @@ function watchUser() {
           return;
         }
         S.user = snap.data();
+        // Username diganti Pemilik → perbarui username yang diingat HP ini.
+        if (S.user.accountCode && getSavedAccountCode() !== S.user.accountCode) saveAccountCode(S.user.accountCode);
         if (S.user.storeId && S.user.storeId !== S.storeId) {
           S.storeId = S.user.storeId;
           watchStore();

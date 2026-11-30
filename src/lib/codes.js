@@ -13,19 +13,38 @@ export function slugNickname(nickname) {
   return s || 'akun';
 }
 
-/** Normalisasi Kode Akun ketikan user → ID dokumen. " Bapak.7qk3 " -> "bapak.7qk3" */
+// Username = ID akun untuk masuk. Contoh: "bapak", "budi_2".
+// Kode Akun model lama ("bapak.7qk3") tetap sah, jadi akun lama tetap bisa masuk.
+const USERNAME_RE = /^[a-z0-9](?:[a-z0-9._]{1,18})[a-z0-9]$/;
+const LEGACY_RE = /^[a-z0-9]{1,12}\.[a-z0-9]{4}$/;
+
+/** Normalisasi username ketikan user → ID dokumen. " Bapak " -> "bapak", "@budi" -> "budi" */
 export function normalizeAccountCode(input) {
-  return String(input || '').trim().toLowerCase().replace(/\s+/g, '');
+  return String(input || '').trim().toLowerCase().replace(/\s+/g, '').replace(/^@/, '');
 }
 
 export function isValidAccountCode(code) {
-  return /^[a-z0-9]{1,12}\.[a-z0-9]{4}$/.test(code);
+  return (USERNAME_RE.test(code) && !/[._]{2}/.test(code)) || LEGACY_RE.test(code);
 }
 
-/** "bapak.7qk3" -> "bapak.7QK3" untuk ditampilkan */
+/** Pesan kesalahan username baru, atau null kalau boleh. */
+export function usernameProblem(code) {
+  if (code.length < 3) return 'Username minimal 3 huruf.';
+  if (code.length > 20) return 'Username maksimal 20 huruf.';
+  if (!/^[a-z0-9._]+$/.test(code)) return 'Username hanya boleh huruf kecil, angka, titik (.) atau garis bawah (_). Tanpa spasi.';
+  if (!isValidAccountCode(code)) return 'Username harus diawali dan diakhiri huruf/angka, tanpa titik/garis bawah berurutan.';
+  return null;
+}
+
+/** Usulan username dari nama panggilan: "Pak Budi!" -> "pakbudi" */
+export function suggestUsername(nickname) {
+  const s = slugNickname(nickname);
+  return s.length >= 3 ? s : (s + '123').slice(0, 3);
+}
+
+/** Ditampilkan apa adanya (huruf kecil). Masuk tidak membedakan huruf besar/kecil. */
 export function displayAccountCode(code) {
-  const [name, suffix = ''] = String(code).split('.');
-  return suffix ? `${name}.${suffix.toUpperCase()}` : name;
+  return String(code || '');
 }
 
 /** "abcd-efgh-jkmn" / "ABCD EFGH JKMN" -> "ABCDEFGHJKMN" */

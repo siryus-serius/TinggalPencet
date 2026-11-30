@@ -12,7 +12,7 @@ function devApi() {
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        const m = req.url && req.url.match(/^\/api\/(auth|admin)(\?.*)?$/);
+        const m = req.url && req.url.match(/^\/api\/(auth|admin|superadmin)(\?.*)?$/);
         if (!m) return next();
         let raw = '';
         for await (const chunk of req) raw += chunk;
@@ -49,7 +49,11 @@ export default defineConfig(({ mode }) => {
 
   return {
     // Firebase SDK besar (±700 KB), tapi disimpan service worker setelah dibuka pertama kali.
-    build: { chunkSizeWarningLimit: 1000 },
+    build: {
+      chunkSizeWarningLimit: 1000,
+      // Dua halaman: aplikasi toko (/) dan halaman admin (/admin).
+      rollupOptions: { input: { main: 'index.html', admin: 'admin.html' } },
+    },
     plugins: [
       tailwindcss(),
       devApi(),
@@ -70,8 +74,10 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/admin/],
+          // Halaman admin tidak disimpan offline.
           globPatterns: ['**/*.{js,css,html,svg}'],
+          globIgnores: ['admin.html', '**/admin-*.js'],
         },
       }),
     ],

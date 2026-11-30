@@ -1,8 +1,8 @@
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase.js';
-import { h, mount, pageHead, backButton, confirmBig, toast, busy, field } from './dom.js';
+import { h, mount, pageHead, backButton, confirmBig, toast, busy, field, usernameField } from './dom.js';
 import { api } from '../api.js';
-import { displayAccountCode } from '../lib/codes.js';
+import { displayAccountCode, normalizeAccountCode, usernameProblem } from '../lib/codes.js';
 import { ROLE_LABEL } from './lainnya.js';
 
 const ROLE_HELP = {
@@ -60,6 +60,7 @@ export function mountMembers(screen, { S, back }) {
     view = { name: 'add' };
     let role = 'pencatat';
     const f = field({ label: 'NAMA PANGGILAN', placeholder: 'mis. Bapak', maxlength: '30' });
+    const fUser = usernameField(f);
     const roles = h('div');
     const draw = () => mount(roles, roleButtons(role, (r) => ((role = r), draw())));
     draw();
@@ -67,11 +68,14 @@ export function mountMembers(screen, { S, back }) {
     go.addEventListener('click', () =>
       busy(go, async () => {
         if (!f.input.value.trim()) throw new Error('Nama panggilan belum diisi.');
-        const r = await api('admin', 'createMember', { nickname: f.input.value.trim(), role }, { withUser: true });
+        const username = normalizeAccountCode(fUser.input.value);
+        const p = usernameProblem(username);
+        if (p) throw new Error(p);
+        const r = await api('admin', 'createMember', { nickname: f.input.value.trim(), username, role }, { withUser: true });
         showPin({ title: 'AKUN DIBUAT', name: f.input.value.trim(), accountCode: r.accountCode, tempPin: r.tempPin, expiresAt: r.expiresAt });
       }),
     );
-    mount(screen, backButton('BATAL', renderList), pageHead('TAMBAH ANGGOTA'), h('div', { class: 'stack' }, f.el, h('h2', { class: 'section' }, 'Peran'), roles, go));
+    mount(screen, backButton('BATAL', renderList), pageHead('TAMBAH ANGGOTA'), h('div', { class: 'stack' }, f.el, fUser.el, h('h2', { class: 'section' }, 'Peran'), roles, go));
   }
 
   function showPin({ title, name, accountCode, tempPin, expiresAt }) {
@@ -81,13 +85,41 @@ export function mountMembers(screen, { S, back }) {
       screen,
       pageHead(title, name),
       h('div', { class: 'stack' },
-        h('div', { class: 'code-box' }, h('div', { class: 'lbl' }, 'KODE AKUN'), h('div', { class: 'val' }, accountCode)),
+        h('div', { class: 'code-box' }, h('div', { class: 'lbl' }, 'USERNAME'), h('div', { class: 'val' }, accountCode)),
         h('div', { class: 'code-box' }, h('div', { class: 'lbl' }, `PIN AWAL (berlaku s.d. ${until})`), h('div', { class: 'val', style: 'font-size:44px;letter-spacing:8px' }, tempPin)),
         h('div', { class: 'info-box' },
-          'Di HP anggota: buka aplikasi → ketik Kode Akun → ketik PIN awal → buat PIN sendiri. ',
+          'Di HP anggota: buka aplikasi → ketik username → ketik PIN awal → buat PIN sendiri. ',
           'PIN awal ini tidak bisa ditampilkan lagi. Jangan kirim PIN lewat grup WA.',
         ),
         h('button', { class: 'btn btn-xl btn-green', onClick: renderList }, 'SELESAI'),
+      ),
+    );
+  }
+
+  /* ---------- Ganti username ---------- */
+  function renderRename(m) {
+    view = { name: 'rename', uid: m.uid };
+    const fUser = usernameField(null, displayAccountCode(m.accountCode));
+    const go = h('button', { class: 'btn btn-xl btn-green' }, 'SIMPAN');
+    go.addEventListener('click', () =>
+      busy(go, async () => {
+        const username = normalizeAccountCode(fUser.input.value);
+        const p = usernameProblem(username);
+        if (p) throw new Error(p);
+        if (username === m.accountCode) return renderDetail(m.uid);
+        await api('admin', 'renameMember', { uid: m.uid, username }, { withUser: true });
+        toast(`✅ Username sekarang: ${username}`);
+        renderDetail(m.uid);
+      }),
+    );
+    mount(
+      screen,
+      backButton('BATAL', () => renderDetail(m.uid)),
+      pageHead('GANTI USERNAME', m.displayName),
+      h('div', { class: 'stack' },
+        fUser.el,
+        h('div', { class: 'info-box' }, 'PIN tidak berubah. HP yang sudah masuk tetap masuk. Saat masuk di HP baru, pakai username yang baru.'),
+        go,
       ),
     );
   }
@@ -117,6 +149,7 @@ export function mountMembers(screen, { S, back }) {
             });
           },
         }, '🔑 RESET PIN'),
+        h('button', { class: 'btn', onClick: () => renderRename(m) }, '✏️ GANTI USERNAME'),
         h('button', {
           class: 'btn',
           onClick: async (e) => {

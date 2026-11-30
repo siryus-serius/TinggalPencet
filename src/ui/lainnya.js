@@ -1,6 +1,6 @@
-import { collection, doc, onSnapshot, query, where, updateDoc } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase.js';
-import { h, mount, pageHead, backButton, confirmBig, toast, busy, field } from './dom.js';
+import { h, mount, pageHead, backButton, confirmBig, toast, busy } from './dom.js';
 import { api } from '../api.js';
 import { logout, forceLogout } from '../session.js';
 import { lsGet, lsSet } from '../device.js';
@@ -57,7 +57,6 @@ export function mountLainnya(container, ctx) {
     requests: (el, c) => mountRequests(el, c, () => requests),
     members: mountMembers,
     menu: mountMenuEditor,
-    settings: mountSettings,
     backup: mountBackup,
     migrate: mountMigrate,
   };
@@ -99,7 +98,7 @@ export function mountLainnya(container, ctx) {
       pageHead(S.user?.displayName || 'Akun', 'AKUN SAYA'),
       failedNotice(),
       h('div', { class: 'list-card', style: 'margin-bottom:14px' },
-        h('div', { class: 't' }, displayAccountCode(S.user?.accountCode || '')),
+        h('div', { class: 't' }, '👤 ' + displayAccountCode(S.user?.accountCode || '')),
         h('div', { class: 's' }, `Peran: ${ROLE_LABEL[S.role] || S.role} · Toko: ${S.store?.name || '-'}`),
       ),
       h('div', { class: 'stack' },
@@ -111,7 +110,6 @@ export function mountLainnya(container, ctx) {
         isOwner && h('h2', { class: 'section' }, 'Kelola Toko (Pemilik)'),
         isOwner && item('👥 ANGGOTA', 'members'),
         isOwner && item('🍵 ATUR MENU', 'menu'),
-        isOwner && item('🏪 PENGATURAN TOKO', 'settings'),
         item(isOwner ? '💾 BACKUP & PULIHKAN' : '💾 UNDUH BACKUP', 'backup'),
         h('h2', { class: 'section' }, ''),
         h('button', {
@@ -214,59 +212,6 @@ function mountRequests(screen, { S, back }, getRequests) {
   }
   render();
   return { update: render };
-}
-
-/* ================= Pengaturan toko ================= */
-function mountSettings(screen, { S, back }) {
-  const st = S.store?.settings || {};
-  let cutoff = st.dayCutoffHour ?? 4;
-  let approval = !!st.requireNewDeviceApproval;
-  const fName = field({ label: 'NAMA TOKO', value: S.store?.name || '', maxlength: '40' });
-  const cutoffVal = h('div', { class: 'big-num center' });
-  const apprBox = h('div', { class: 'row' });
-
-  function renderCutoff() {
-    cutoffVal.textContent = `${String(cutoff).padStart(2, '0')}.00`;
-  }
-  function renderAppr() {
-    mount(apprBox,
-      h('button', { class: 'btn btn-sm' + (approval ? ' selected' : ''), onClick: () => ((approval = true), renderAppr()) }, 'WAJIB IZIN'),
-      h('button', { class: 'btn btn-sm' + (!approval ? ' selected' : ''), onClick: () => ((approval = false), renderAppr()) }, 'TIDAK'),
-    );
-  }
-
-  mount(
-    screen,
-    backButton('KEMBALI', back),
-    pageHead('PENGATURAN TOKO'),
-    h('div', { class: 'stack' },
-      fName.el,
-      h('h2', { class: 'section' }, 'Jam ganti hari dagang'),
-      h('div', { class: 'muted' }, 'Jualan sebelum jam ini dihitung ke hari sebelumnya. Contoh 04.00: jualan jam 01.30 tanggal 10 masuk ke tanggal 9.'),
-      h('div', { class: 'month-nav' },
-        h('button', { type: 'button', onClick: () => ((cutoff = Math.max(0, cutoff - 1)), renderCutoff()) }, '−'),
-        cutoffVal,
-        h('button', { type: 'button', onClick: () => ((cutoff = Math.min(8, cutoff + 1)), renderCutoff()) }, '+'),
-      ),
-      h('h2', { class: 'section' }, 'HP baru perlu diizinkan?'),
-      h('div', { class: 'muted' }, 'Kalau WAJIB IZIN: setelah PIN benar di HP yang belum dikenal, HP itu menunggu sampai Pemilik menekan IZINKAN. Disarankan bila ada anggota yang memakai PIN 4 angka.'),
-      apprBox,
-      h('button', {
-        class: 'btn btn-xl btn-green mt',
-        onClick: (e) =>
-          busy(e.target, async () => {
-            await updateDoc(doc(db, 'stores', S.storeId), {
-              name: fName.input.value.trim() || S.store.name,
-              settings: { ...st, dayCutoffHour: cutoff, requireNewDeviceApproval: approval },
-            });
-            toast('✅ Pengaturan disimpan');
-            back();
-          }),
-      }, '✅ SIMPAN'),
-    ),
-  );
-  renderCutoff();
-  renderAppr();
 }
 
 /* ================= Kirim data v1 ================= */

@@ -1,8 +1,8 @@
-import { h, mount, pageHead, backButton, downloadFile, toast } from './dom.js';
+import { h, mount, pageHead, backButton, downloadFile, toast, field } from './dom.js';
 import { businessDate, longDate, monthLabel, shiftMonth, daysInMonth, pad, parseKey, canEditDate, BULAN } from '../lib/dates.js';
 import { angka, rupiah } from '../lib/format.js';
 import { aggregateByMenu, aggregateByDay, totals, waText, buildCsv } from '../lib/report.js';
-import { maskPhone } from '../lib/phone.js';
+import { maskPhone, normalizePhone, formatPhone } from '../lib/phone.js';
 import { watchMonth } from '../data/sales.js';
 import { watchContacts } from '../data/contacts.js';
 
@@ -170,7 +170,7 @@ export function mountRekap(container, ctx) {
     unsubContacts = watchContacts(S.uid, (contacts) => {
       if (contacts.length === 0) {
         mount(list,
-          h('div', { class: 'info-box' }, 'Belum ada nomor WA tersimpan. Tambahkan di LAINNYA → NOMOR WA SAYA, atau kirim lewat tombol di bawah lalu pilih kontak di WhatsApp.'),
+          h('div', { class: 'info-box' }, 'Belum ada nomor WA tersimpan. Ketik nomor di bawah untuk sekali kirim, atau simpan nomor tetap di LAINNYA → NOMOR WA SAYA.'),
           h('button', { class: 'btn', onClick: () => { close(); ctx.onGoContacts(); } }, '📱 TAMBAH NOMOR WA'),
         );
         return;
@@ -200,12 +200,38 @@ export function mountRekap(container, ctx) {
       window.scrollTo(0, 0);
     };
 
+    // Nomor sekali kirim: tidak disimpan di HP maupun di cloud.
+    const fOnce = field({ label: 'NOMOR WA', type: 'tel', inputmode: 'tel', autocomplete: 'off', placeholder: 'mis. 0812 3456 7890', hint: 'Tidak disimpan. Hanya untuk kiriman ini.' });
+    const onceErr = h('div', { class: 'error-box hidden' });
+    const onceSent = h('div', { class: 'stack' });
+    const sendOnce = () => {
+      const number = normalizePhone(fOnce.input.value);
+      if (!number) {
+        onceErr.textContent = 'Nomor tidak valid. Contoh: 0812 3456 7890 atau +62 812 3456 7890.';
+        onceErr.classList.remove('hidden');
+        return;
+      }
+      onceErr.classList.add('hidden');
+      openWa(`https://wa.me/${number}?text=${encodeURIComponent(text)}`);
+      onceSent.appendChild(h('div', { class: 'ok-box' }, `✅ Dibuka untuk ${formatPhone(number)}`));
+      fOnce.input.value = '';
+    };
+    fOnce.input.addEventListener('keydown', (e) => e.key === 'Enter' && sendOnce());
+
     mount(
       screen,
       backButton('KEMBALI KE REKAP', close),
       pageHead('KIRIM LAPORAN', label),
+      h('h2', { class: 'section' }, 'Nomor tersimpan'),
       h('div', { class: 'info-box', style: 'margin-bottom:12px' }, 'Ketuk satu nama → tekan Kirim di WhatsApp → kembali ke sini → ketuk nama berikutnya.'),
       list,
+      h('h2', { class: 'section' }, 'Ketik nomor (sekali kirim)'),
+      h('div', { class: 'stack' },
+        fOnce.el,
+        onceErr,
+        h('button', { class: 'btn btn-xl btn-green', onClick: sendOnce }, '💬 KIRIM KE NOMOR INI'),
+        onceSent,
+      ),
       h('h2', { class: 'section' }, 'Atau kirim ke grup / kontak lain'),
       h('button', {
         class: 'btn btn-xl',

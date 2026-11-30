@@ -11,16 +11,17 @@ Rancangan lengkap: [RANCANGAN.md](RANCANGAN.md). Versi lama (offline, satu HP) d
 
 - **Catat**: pilih harga → ketuk menu = +1, tombol merah = −1. Layar tetap menyala. Status 🟢 Tersimpan / 🟠 Belum terkirim (offline) / 🔴 Ditolak.
 - **Rekap**: ◀ bulan ▶, kisi tanggal, 1 bulan penuh (per menu / per hari), total cup & uang, CSV untuk Excel.
-- **Kirim WA**: ke banyak nomor (satu per satu, bertanda ✅) atau ke grup.
+- **Kirim WA**: ke nomor tersimpan (satu per satu, bertanda ✅), ke nomor yang diketik untuk **sekali kirim** (tidak disimpan), atau ke grup.
 - **Hari dagang**: jualan lewat tengah malam tetap masuk ke hari yang benar (default ganti jam 04.00).
 - **Koreksi**: Pencatat bisa mengubah 3 hari terakhir; Pemilik tanggal mana pun.
-- **Kelola (Pemilik)**: anggota, reset PIN, buka kunci, atur menu, izin HP baru, backup & pulihkan.
+- **Halaman admin** (`/admin`): username + password. Lihat semua toko & akun, buat/hapus toko, ubah nama & pengaturan toko, reset PIN, buka kunci, ganti username, ubah peran, keluarkan HP, hapus akun. Admin **tidak** bisa melihat data penjualan atau nomor WA.
+- **Kelola (Pemilik)**: anggota & username, reset PIN, buka kunci, atur menu, izin HP baru, backup & pulihkan. (Jam ganti hari 04.00 dan izin HP baru = tidak wajib; diatur langsung di Firestore `stores/{id}.settings` bila perlu.)
 - Harga tersimpan di setiap catatan → mengubah harga tidak mengubah rekap lama.
 
 ## 🔐 Akun & PIN
 
-- Masuk dengan **Kode Akun** (mis. `bapak.7QK3`) + **PIN 4 atau 6 angka**. Tanpa email.
-- Kode Akun diketik sekali per HP lalu diingat. Setelah masuk, aplikasi tidak menanyakan PIN setiap dibuka. Aktifkan **kunci layar HP**.
+- Masuk dengan **username** (mis. `bapak`) + **PIN 4 atau 6 angka**. Tanpa email. Username dipilih saat akun dibuat; Pemilik bisa menggantinya (LAINNYA → ANGGOTA → GANTI USERNAME). Kode Akun model lama (`admin.6XFH`) tetap bisa dipakai.
+- Username diketik sekali per HP lalu diingat. Setelah masuk, aplikasi tidak menanyakan PIN setiap dibuka. Aktifkan **kunci layar HP**.
 - PIN diperiksa **di server**, disimpan sebagai hash (scrypt + salt + pepper), dan **tidak bisa dibaca aplikasi**.
 - Salah PIN 5× → terkunci 15 menit. 10× → terkunci sampai dibuka Pemilik. 20 percobaan gagal per jaringan per jam → jaringan itu diblokir 1 jam. HP yang sudah masuk tetap bisa dipakai.
 - PIN mudah ditebak (`1234`, `0000`, `123456`, tahun, pola berulang, …) ditolak.
@@ -94,11 +95,11 @@ npm run test:rules # uji firestore.rules di emulator (perlu firebase-tools + Jav
 
 ### 4. Pertama kali dipakai
 
-1. **Anak:** buka aplikasi → **Buat toko baru** → masukkan `SETUP_CODE` → nama toko & nama panggilan → buat PIN.
-   Catat **Kode Akun** dan **Kode Pemulihan** (hanya tampil sekali) di kertas.
-2. **LAINNYA → ANGGOTA → + TAMBAH ANGGOTA** → "Bapak", **Pencatat** → tampil Kode Akun + PIN awal.
-3. **HP Bapak:** ketik Kode Akun → PIN awal → buat PIN sendiri.
-4. HP Bapak yang lain: cukup Kode Akun + PIN.
+1. **Admin:** buka `/admin` (lokal: `http://localhost:5173/admin.html`) → **Buat admin pertama** → masukkan `SETUP_CODE`, username, password (min. 10 karakter).
+   Lupa password admin → `/admin` → **Lupa password admin?** → `SETUP_CODE` + password baru.
+2. **+ TOKO BARU** → nama toko, nama & username Pemilik → tampil username + **PIN awal** (24 jam).
+3. Di toko → **+ TAMBAH AKUN** → "Bapak", username `bapak`, **Pencatat** → username + PIN awal.
+4. **HP Bapak:** buka aplikasi → ketik username → PIN awal → buat PIN sendiri. HP lain: cukup username + PIN.
 5. Akun Bapak: **LAINNYA → NOMOR WA SAYA** → isi nomor tujuan laporan.
 6. Kalau HP Bapak sebelumnya memakai versi lama: **LAINNYA → KIRIM CATATAN LAMA HP INI** (aman diulang, tidak dobel).
 
@@ -119,7 +120,7 @@ npm run test:rules # uji firestore.rules di emulator (perlu firebase-tools + Jav
 | Yang bocor | Tindakan |
 |---|---|
 | `FIREBASE_SERVICE_ACCOUNT` | Firebase → Service accounts → hapus kunci lama, buat baru, ganti di Vercel, redeploy |
-| `SETUP_CODE` | Ganti di Vercel, redeploy (toko yang sudah ada tidak terpengaruh; toko kedua memang tidak bisa dibuat) |
+| `SETUP_CODE` | Ganti di Vercel, redeploy. Kode ini bisa dipakai membuat admin pertama **dan mengganti password admin** — segera ganti, lalu ganti password admin |
 | `PIN_PEPPER` | Ganti di Vercel, redeploy → **semua PIN lama tidak berlaku**: Pemilik pakai Kode Pemulihan, lalu Reset PIN anggota |
 
 ---
@@ -130,10 +131,12 @@ npm run test:rules # uji firestore.rules di emulator (perlu firebase-tools + Jav
 api/                Vercel Functions
   auth.js           buat toko, masuk, ganti PIN, pemulihan, keluarkan HP
   admin.js          anggota, reset PIN, buka kunci, peran, izin HP (Pemilik)
+  superadmin.js     halaman /admin: semua toko & akun (admin aplikasi)
   _lib/             hash PIN, penguncian, akun & perangkat, Firebase Admin
 src/
   lib/              logika murni: tanggal, rekap, CSV, teks WA, nomor HP, aturan PIN, katalog
   data/             akses Firestore: penjualan, menu, nomor WA, migrasi v1
+  admin/            halaman /admin (tanpa Firebase, lewat /api/superadmin)
   ui/               layar: masuk, papan PIN, catat, rekap, lainnya, anggota, menu, backup
   session.js        status login, HP, toko, peran
 firestore.rules     aturan keamanan database

@@ -1,3 +1,4 @@
+import { suggestUsername } from '../lib/codes.js';
 /** Pembuat elemen kecil: h('button', {class:'btn', onClick}, 'Teks') */
 export function h(tag, props, ...children) {
   const el = document.createElement(tag);
@@ -91,6 +92,34 @@ export function pageHead(title, label) {
 export function field({ label, hint, ...inputProps }) {
   const input = h(inputProps.multiline ? 'textarea' : 'input', { ...inputProps, multiline: null });
   return { el: h('div', { class: 'field' }, h('label', {}, label), input, hint && h('div', { class: 'hint' }, hint)), input };
+}
+
+/**
+ * Kolom USERNAME. Kalau nickField diberikan, isinya mengikuti nama panggilan
+ * sampai pengguna mengubahnya sendiri.
+ */
+export function usernameField(nickField, value = '') {
+  const f = field({
+    label: 'USERNAME (untuk masuk)',
+    value,
+    placeholder: 'mis. bapak',
+    autocapitalize: 'none',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    maxlength: '20',
+    hint: 'Huruf kecil/angka, tanpa spasi, 3–20 huruf. Boleh titik (.) atau garis bawah (_).',
+  });
+  let touched = !!value;
+  f.input.addEventListener('input', () => {
+    touched = true;
+    const pos = f.input.selectionStart;
+    f.input.value = f.input.value.toLowerCase().replace(/s+/g, '');
+    f.input.setSelectionRange(pos, pos);
+  });
+  nickField?.input.addEventListener('input', () => {
+    if (!touched) f.input.value = nickField.input.value.trim() ? suggestUsername(nickField.input.value) : '';
+  });
+  return f;
 }
 
 export function downloadFile(name, content, type) {

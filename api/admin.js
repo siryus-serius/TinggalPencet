@@ -1,16 +1,15 @@
 // POST /api/admin  — tindakan Pemilik (dan persetujuan HP oleh akun sendiri).
 import { route, HttpError, requireAppCheck, requireUser, requireDeviceId, str } from './_lib/http.js';
 import { firebase, FieldValue } from './_lib/firebase.js';
-import { randomTempPin } from './_lib/crypto.js';
-import { RESET_FIELDS } from './_lib/lockout.js';
 import {
-  ROLES,
-  MAX_OWNERS,
-  TEMP_PIN_MS,
-  createAccount,
-  tempPinFields,
   accountRefByUid,
   revokeDevices,
+  renameAccount,
+  addMember,
+  resetMemberPin,
+  unlockMember,
+  setMemberRole,
+  removeMember,
 } from './_lib/accounts.js';
 import { displayAccountCode } from '../src/lib/codes.js';
 
@@ -33,71 +32,43 @@ function targetUid(body) {
   return uid;
 }
 
-async function ownerCount(storeId) {
-  const snap = await firebase().db.collection(`stores/${storeId}/members`).where('role', '==', 'owner').get();
-  return snap.size;
-}
-
 export default route({
   /** Buat akun anggota baru + PIN awal (24 jam). */
   async createMember(body, req) {
     const c = await context(req);
     requireOwner(c);
-    const nickname = str(body.nickname, 30);
-    const role = body.role;
-    if (!nickname) throw new HttpError(400, 'Nama panggilan belum diisi.');
-    if (!ROLES.includes(role)) throw new HttpError(400, 'Peran tidak valid.');
-    if (role === 'owner' && (await ownerCount(c.storeId)) >= MAX_OWNERS) {
-      throw new HttpError(400, `Pemilik maksimal ${MAX_OWNERS} orang.`);
-    }
-    const tempPin = randomTempPin();
-    const { uid, code } = await createAccount({
-      storeId: c.storeId,
-      nickname,
-      role,
-      secretFields: await tempPinFields(tempPin),
-    });
-    return { uid, accountCode: displayAccountCode(code), tempPin, expiresAt: Date.now() + TEMP_PIN_MS };
+    const r = await addMember({ storeId: c.storeId, nickname: str(body.nickname, 30), username: body.username, role: body.role });
+    return { ...r, accountCode: displayAccountCode(r.accountCode) };
+  },
+
+  /** Ganti username anggota (termasuk diri sendiri). */
+  async renameMember(body, req) {
+    const c = await context(req);
+    requireOwner(c);
+    const code = await renameAccount(c.storeId, targetUid(body), body.username);
+    return { accountCode: displayAccountCode(code) };
   },
 
   /** Lupa PIN: buat PIN sementara 24 jam + buka kunci. */
   async resetPin(body, req) {
     const c = await context(req);
     requireOwner(c);
-    const uid = targetUid(body);
-    const { db } = firebase();
-    const { accRef, member } = await accountRefByUid(c.storeId, uid);
-    const tempPin = randomTempPin();
-    await accRef.update({ ...(await tempPinFields(tempPin)), ...RESET_FIELDS });
-    await db.doc(`users/${uid}`).update({ mustChangePin: true });
-    await member.ref.update({ locked: false });
-    return { tempPin, accountCode: displayAccountCode(member.data().accountCode), expiresAt: Date.now() + TEMP_PIN_MS };
+    const r = await resetMemberPin(c.storeId, targetUid(body));
+    return { ...r, accountCode: displayAccountCode(r.accountCode) };
   },
 
   /** Buka kunci tanpa mengganti PIN. */
   async unlock(body, req) {
     const c = await context(req);
     requireOwner(c);
-    const { accRef, member } = await accountRefByUid(c.storeId, targetUid(body));
-    await accRef.update(RESET_FIELDS);
-    await member.ref.update({ locked: false });
+    await unlockMember(c.storeId, targetUid(body));
     return { ok: true };
   },
 
   async setRole(body, req) {
     const c = await context(req);
     requireOwner(c);
-    const uid = targetUid(body);
-    const role = body.role;
-    if (!ROLES.includes(role)) throw new HttpError(400, 'Peran tidak valid.');
-    const { accRef, member } = await accountRefByUid(c.storeId, uid);
-    const current = member.data().role;
-    if (current === role) return { ok: true };
-    const owners = await ownerCount(c.storeId);
-    if (current === 'owner' && owners <= 1) throw new HttpError(400, 'Harus ada minimal satu Pemilik.');
-    if (role === 'owner' && owners >= MAX_OWNERS) throw new HttpError(400, `Pemilik maksimal ${MAX_OWNERS} orang.`);
-    await member.ref.update({ role });
-    await accRef.update({ role });
+    await setMemberRole(c.storeId, targetUid(body), body.role);
     return { ok: true };
   },
 
@@ -105,18 +76,7 @@ export default route({
   async removeMember(body, req) {
     const c = await context(req);
     requireOwner(c);
-    const uid = targetUid(body);
-    const { db, auth } = firebase();
-    const { accRef, member } = await accountRefByUid(c.storeId, uid);
-    if (member.data().role === 'owner' && (await ownerCount(c.storeId)) <= 1) {
-      throw new HttpError(400, 'Pemilik terakhir tidak bisa dihapus.');
-    }
-    await revokeDevices(uid, { storeId: c.storeId });
-    await db.recursiveDelete(db.doc(`users/${uid}`));
-    await accRef.delete();
-    await member.ref.delete();
-    await auth.revokeRefreshTokens(uid).catch(() => {});
-    await auth.deleteUser(uid).catch(() => {});
+    await removeMember(c.storeId, targetUid(body));
     return { ok: true };
   },
 

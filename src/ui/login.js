@@ -24,18 +24,18 @@ export function mountLogin(root) {
   /* ---------- 1. Kode Akun ---------- */
   function codeStep(errorText) {
     const f = field({
-      label: 'KODE AKUN',
-      placeholder: 'contoh: bapak.7QK3',
+      label: 'USERNAME',
+      placeholder: 'contoh: bapak',
       autocapitalize: 'none',
       autocomplete: 'username',
       spellcheck: 'false',
-      hint: 'Ada di kartu akun dari Pemilik. Cukup diketik sekali di HP ini.',
+      hint: 'Dari Pemilik toko. Cukup diketik sekali di HP ini.',
     });
     const err = h('div', { class: 'error-box' + (errorText ? '' : ' hidden') }, errorText || '');
     const next = () => {
       const code = normalizeAccountCode(f.input.value);
       if (!isValidAccountCode(code)) {
-        err.textContent = 'Kode Akun tidak sesuai. Contoh: bapak.7QK3 (ada titiknya).';
+        err.textContent = 'Username tidak sesuai. Huruf kecil/angka, tanpa spasi. Contoh: bapak';
         err.classList.remove('hidden');
         return;
       }
@@ -50,7 +50,6 @@ export function mountLogin(root) {
         err,
         h('button', { class: 'btn btn-xl btn-green', onClick: next }, 'LANJUT ➜'),
         h('button', { class: 'btn-link mt', onClick: forgotInfo }, 'Lupa PIN / akun terkunci?'),
-        h('button', { class: 'btn-link', onClick: setupStep }, 'Buat toko baru (sekali saja)'),
       ),
     );
     setTimeout(() => f.input.focus(), 50);
@@ -76,7 +75,7 @@ export function mountLogin(root) {
       pageHead('MASUK'),
       S.message && h('div', { class: 'info-box', style: 'margin-bottom:12px' }, S.message),
       h('div', { class: 'code-box', style: 'margin-bottom:14px' },
-        h('div', { class: 'lbl' }, 'AKUN'),
+        h('div', { class: 'lbl' }, 'USERNAME'),
         h('div', { class: 'val', style: 'font-size:28px' }, displayAccountCode(code)),
       ),
       pad.el,
@@ -99,7 +98,7 @@ export function mountLogin(root) {
         ),
         h('div', { class: 'info-box' },
           h('b', {}, 'Untuk Pemilik: '),
-          'minta Pemilik kedua mereset PIN Anda, atau pakai Kode Pemulihan yang dicatat saat toko dibuat.',
+          'minta Pemilik kedua atau admin aplikasi mereset PIN Anda. Kalau punya Kode Pemulihan, bisa dipakai di bawah.',
         ),
         h('button', { class: 'btn btn-xl', onClick: recoverStep }, '🔑 PAKAI KODE PEMULIHAN'),
         h('button', { class: 'btn btn-yellow', onClick: start }, '⬅️ KEMBALI'),
@@ -108,13 +107,13 @@ export function mountLogin(root) {
   }
 
   function recoverStep() {
-    const fCode = field({ label: 'KODE AKUN', autocapitalize: 'none', spellcheck: 'false', value: getSavedAccountCode() ? displayAccountCode(getSavedAccountCode()) : '' });
+    const fCode = field({ label: 'USERNAME', autocapitalize: 'none', spellcheck: 'false', value: getSavedAccountCode() ? displayAccountCode(getSavedAccountCode()) : '' });
     const fRec = field({ label: 'KODE PEMULIHAN', placeholder: 'XXXX-XXXX-XXXX', autocapitalize: 'characters', spellcheck: 'false' });
     const err = h('div', { class: 'error-box hidden' });
     const next = () => {
       const code = normalizeAccountCode(fCode.input.value);
       if (!isValidAccountCode(code)) {
-        err.textContent = 'Kode Akun tidak sesuai.';
+        err.textContent = 'Username tidak sesuai.';
         err.classList.remove('hidden');
         return;
       }
@@ -157,66 +156,28 @@ export function mountLogin(root) {
     );
   }
 
-  /* ---------- Buat toko (sekali) ---------- */
-  function setupStep() {
-    const fSetup = field({ label: 'KODE PENYIAPAN', autocapitalize: 'none', spellcheck: 'false', hint: 'Kode rahasia SETUP_CODE dari pengaturan server.' });
-    const fStore = field({ label: 'NAMA TOKO', value: 'Teh Bapak' });
-    const fNick = field({ label: 'NAMA PANGGILAN ANDA', placeholder: 'mis. Budi', hint: 'Dipakai untuk membuat Kode Akun Anda.' });
-    const err = h('div', { class: 'error-box hidden' });
-    const next = () => {
-      if (!fSetup.input.value.trim() || !fNick.input.value.trim()) {
-        err.textContent = 'Kode Penyiapan dan nama panggilan wajib diisi.';
-        err.classList.remove('hidden');
-        return;
-      }
-      const payload = { setupCode: fSetup.input.value.trim(), storeName: fStore.input.value.trim(), nickname: fNick.input.value.trim() };
-      show(
-        newPinFlow({
-          heading: 'PIN PEMILIK',
-          onCancel: setupStep,
-          onDone: async (pin) => {
-            show(h('div', { class: 'loading' }, 'Membuat toko…'));
-            try {
-              const r = await api('auth', 'setup', { ...payload, pin, ...deviceInfo() });
-              saveAccountCode(normalizeAccountCode(r.accountCode));
-              showCodes({
-                title: 'TOKO SUDAH DIBUAT',
-                note: 'Catat kedua kode ini di kertas dan simpan baik-baik. Kode Pemulihan HANYA tampil sekali ini.',
-                accountCode: r.accountCode,
-                recoveryCode: r.recoveryCode,
-                token: r.token,
-              });
-            } catch (e) {
-              setupStep();
-              toast(e.message, 'err', 6000);
-            }
-          },
-        }),
-      );
-    };
-    show(
-      pageHead('BUAT TOKO BARU'),
-      h('div', { class: 'stack' },
-        h('div', { class: 'info-box' }, 'Hanya untuk Pemilik, sekali saja. Anggota lain (mis. Bapak) dibuatkan akun oleh Pemilik dari dalam aplikasi.'),
-        fSetup.el, fStore.el, fNick.el, err,
-        h('button', { class: 'btn btn-xl btn-green', onClick: next }, 'LANJUT ➜'),
-        h('button', { class: 'btn btn-yellow', onClick: start }, '⬅️ KEMBALI'),
-      ),
-    );
-  }
-
   function showCodes({ title, note, accountCode, recoveryCode, token }) {
     const go = h('button', { class: 'btn btn-xl btn-green', disabled: true }, 'SAYA SUDAH MENCATAT ➜');
     const check = h('input', { type: 'checkbox', style: 'width:32px;height:32px' });
     check.addEventListener('change', () => (go.disabled = !check.checked));
     go.addEventListener('click', async () => {
       const ok = await confirmBig({ title: 'Sudah dicatat?', message: `Kode Pemulihan:\n${recoveryCode}\n\nTidak bisa ditampilkan lagi.`, yes: 'SUDAH, LANJUT' });
-      if (ok) await signInWithToken(token);
+      if (!ok) return;
+      go.disabled = true;
+      try {
+        await signInWithToken(token);
+      } catch (e) {
+        // Token gagal dipakai (mis. Authentication belum aktif / token kedaluwarsa).
+        // Akun sudah dibuat dan Kode Akun tersimpan, jadi cukup masuk ulang dengan PIN.
+        console.error(e);
+        toast('Gagal masuk otomatis. Silakan masuk dengan PIN Anda.', 'err', 6000);
+        pinStep(normalizeAccountCode(accountCode));
+      }
     });
     show(
       pageHead(title),
       h('div', { class: 'stack' },
-        h('div', { class: 'code-box' }, h('div', { class: 'lbl' }, 'KODE AKUN'), h('div', { class: 'val' }, accountCode)),
+        h('div', { class: 'code-box' }, h('div', { class: 'lbl' }, 'USERNAME'), h('div', { class: 'val' }, accountCode)),
         h('div', { class: 'code-box' }, h('div', { class: 'lbl' }, 'KODE PEMULIHAN (rahasia)'), h('div', { class: 'val' }, recoveryCode)),
         h('div', { class: 'info-box' }, note),
         h('label', { class: 'row lead', style: 'gap:12px' }, check, h('span', {}, 'Saya sudah mencatat kedua kode')),

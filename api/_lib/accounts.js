@@ -1,8 +1,9 @@
 import { firebase, FieldValue } from './firebase.js';
 import { HttpError, clientIp } from './http.js';
-import { hashSecret, verifySecret, randomCode, getPepper, dummyHash, ipKey, sleep } from './crypto.js';
+import { hashSecret, verifySecret, randomCode, randomTempPin, getPepper, dummyHash, ipKey, sleep } from './crypto.js';
+import { DEFAULT_MENU } from '../../src/lib/catalog.js';
 import { checkLock, reserveAttempt, remainingAttempts, RESET_FIELDS, checkIp, reserveIp, lockMessage } from './lockout.js';
-import { slugNickname, normalizeAccountCode, isValidAccountCode } from '../../src/lib/codes.js';
+import { normalizeAccountCode, isValidAccountCode, usernameProblem, suggestUsername } from '../../src/lib/codes.js';
 
 export const ROLES = ['owner', 'pencatat', 'pemantau'];
 export const MAX_OWNERS = 2;
@@ -75,7 +76,7 @@ export async function verifyAccountSecret({ accountCode, secret, kind, req }) {
   const { db } = firebase();
   const pepper = getPepper();
   const code = normalizeAccountCode(accountCode);
-  const wrongMsg = kind === 'pin' ? 'Kode Akun atau PIN salah.' : 'Kode Akun atau Kode Pemulihan salah.';
+  const wrongMsg = kind === 'pin' ? 'Username atau PIN salah.' : 'Username atau Kode Pemulihan salah.';
 
   const ipRef = await reserveIpAttempt(req);
   const accRef = isValidAccountCode(code) ? db.doc(`authAccounts/${code}`) : null;
@@ -147,15 +148,30 @@ export async function recoveryFields() {
  * Buat akun baru: authAccounts/{kode}, users/{uid}, stores/{sid}/members/{uid}.
  * secretFields: hasil pinFields() atau tempPinFields().
  */
-export async function createAccount({ storeId, nickname, role, secretFields, extraFields = {} }) {
+export function requireUsername(input) {
+  const code = normalizeAccountCode(input);
+  const p = usernameProblem(code);
+  if (p) throw new HttpError(400, p);
+  return code;
+}
+
+const takenMsg = (code) => `Username "${code}" sudah dipakai. Pilih yang lain.`;
+
+/**
+ * username: wajib dipilih (mis. "bapak"). Tanpa username (klien lama), dibuat otomatis
+ * dari nama panggilan: "bapak", lalu "bapak2", "bapak3", …
+ */
+export async function createAccount({ storeId, nickname, username, role, secretFields, extraFields = {} }) {
   const { db } = firebase();
   const uid = db.collection('users').doc().id;
-  const slug = slugNickname(nickname);
   const now = FieldValue.serverTimestamp();
 
+  const base = suggestUsername(nickname);
+  const candidates = username ? [requireUsername(username)] : [base, ...Array.from({ length: 8 }, (_, i) => `${base.slice(0, 18)}${i + 2}`)];
+
   let code;
-  for (let i = 0; i < 8 && !code; i++) {
-    const candidate = `${slug}.${randomCode(4).toLowerCase()}`;
+  for (const candidate of candidates) {
+    if (code) break;
     try {
       // create() gagal kalau kode sudah dipakai → coba kode lain.
       await db.doc(`authAccounts/${candidate}`).create({
@@ -173,7 +189,10 @@ export async function createAccount({ storeId, nickname, role, secretFields, ext
       if (e.code !== 6 /* ALREADY_EXISTS */) throw e;
     }
   }
-  if (!code) throw new Error('Gagal membuat Kode Akun unik.');
+  if (!code) {
+    if (username) throw new HttpError(409, takenMsg(candidates[0]));
+    throw new Error('Gagal membuat username unik.');
+  }
 
   const batch = db.batch();
   batch.set(db.doc(`users/${uid}`), {
@@ -197,6 +216,32 @@ export async function createAccount({ storeId, nickname, role, secretFields, ext
 function stripDeletes(obj) {
   // FieldValue.delete() tidak boleh dipakai di create().
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => !(v instanceof FieldValue)));
+}
+
+/**
+ * Ganti username: pindahkan authAccounts/{lama} → authAccounts/{baru} dalam satu transaksi.
+ * PIN, hitungan salah PIN, dan kunci ikut pindah. HP yang sudah masuk tetap masuk.
+ */
+export async function renameAccount(storeId, uid, newUsername) {
+  const { db } = firebase();
+  const code = requireUsername(newUsername);
+  const memberRef = db.doc(`stores/${storeId}/members/${uid}`);
+  await db.runTransaction(async (tx) => {
+    const member = await tx.get(memberRef);
+    if (!member.exists) throw new HttpError(404, 'Anggota tidak ditemukan.');
+    const old = member.data().accountCode;
+    if (old === code) return;
+    const oldRef = db.doc(`authAccounts/${old}`);
+    const newRef = db.doc(`authAccounts/${code}`);
+    const [oldSnap, newSnap] = await Promise.all([tx.get(oldRef), tx.get(newRef)]);
+    if (newSnap.exists) throw new HttpError(409, takenMsg(code));
+    if (!oldSnap.exists) throw new HttpError(404, 'Akun tidak ditemukan.');
+    tx.create(newRef, { ...oldSnap.data(), renamedFrom: old, renamedAt: FieldValue.serverTimestamp() });
+    tx.delete(oldRef);
+    tx.update(db.doc(`users/${uid}`), { accountCode: code });
+    tx.update(memberRef, { accountCode: code });
+  });
+  return code;
 }
 
 export async function accountRefByUid(storeId, uid) {
@@ -265,4 +310,91 @@ export async function revokeDevices(uid, { exceptDid, storeId } = {}) {
     });
   }
   await batch.commit();
+}
+
+/* ------------------------------------------------------------------ */
+/* Operasi toko & anggota — dipakai Pemilik (/api/admin) dan admin     */
+/* aplikasi (/api/superadmin).                                         */
+/* ------------------------------------------------------------------ */
+
+export const DEFAULT_SETTINGS = { dayCutoffHour: 4, requireNewDeviceApproval: false };
+
+/** Buat toko baru berisi menu awal. */
+export async function createStore({ name, createdBy }) {
+  const { db } = firebase();
+  const storeRef = db.collection('stores').doc();
+  const batch = db.batch();
+  batch.set(storeRef, { name, settings: DEFAULT_SETTINGS, createdAt: FieldValue.serverTimestamp(), createdBy: createdBy || null });
+  DEFAULT_MENU.forEach((m) => batch.set(storeRef.collection('menu').doc(m.id), m));
+  await batch.commit();
+  return storeRef.id;
+}
+
+export async function ownerCount(storeId) {
+  const snap = await firebase().db.collection(`stores/${storeId}/members`).where('role', '==', 'owner').get();
+  return snap.size;
+}
+
+/** Buat akun anggota dengan PIN awal (24 jam). */
+export async function addMember({ storeId, nickname, username, role }) {
+  if (!nickname) throw new HttpError(400, 'Nama panggilan belum diisi.');
+  if (!ROLES.includes(role)) throw new HttpError(400, 'Peran tidak valid.');
+  if (role === 'owner' && (await ownerCount(storeId)) >= MAX_OWNERS) {
+    throw new HttpError(400, `Pemilik maksimal ${MAX_OWNERS} orang.`);
+  }
+  const tempPin = randomTempPin();
+  const { uid, code } = await createAccount({ storeId, nickname, username, role, secretFields: await tempPinFields(tempPin) });
+  return { uid, accountCode: code, tempPin, expiresAt: Date.now() + TEMP_PIN_MS };
+}
+
+/** Lupa PIN: PIN sementara 24 jam + buka kunci. */
+export async function resetMemberPin(storeId, uid) {
+  const { db } = firebase();
+  const { accRef, member } = await accountRefByUid(storeId, uid);
+  const tempPin = randomTempPin();
+  await accRef.update({ ...(await tempPinFields(tempPin)), ...RESET_FIELDS });
+  await db.doc(`users/${uid}`).update({ mustChangePin: true });
+  await member.ref.update({ locked: false });
+  return { tempPin, accountCode: member.data().accountCode, expiresAt: Date.now() + TEMP_PIN_MS };
+}
+
+export async function unlockMember(storeId, uid) {
+  const { accRef, member } = await accountRefByUid(storeId, uid);
+  await accRef.update(RESET_FIELDS);
+  await member.ref.update({ locked: false });
+}
+
+export async function setMemberRole(storeId, uid, role) {
+  if (!ROLES.includes(role)) throw new HttpError(400, 'Peran tidak valid.');
+  const { accRef, member } = await accountRefByUid(storeId, uid);
+  const current = member.data().role;
+  if (current === role) return;
+  const owners = await ownerCount(storeId);
+  if (current === 'owner' && owners <= 1) throw new HttpError(400, 'Harus ada minimal satu Pemilik.');
+  if (role === 'owner' && owners >= MAX_OWNERS) throw new HttpError(400, `Pemilik maksimal ${MAX_OWNERS} orang.`);
+  await member.ref.update({ role });
+  await accRef.update({ role });
+}
+
+/** Hapus anggota beserta akun, HP, dan data pribadinya (nomor WA). Data penjualan tetap. */
+export async function removeMember(storeId, uid, { allowLastOwner = false } = {}) {
+  const { db, auth } = firebase();
+  const { accRef, member } = await accountRefByUid(storeId, uid);
+  if (!allowLastOwner && member.data().role === 'owner' && (await ownerCount(storeId)) <= 1) {
+    throw new HttpError(400, 'Pemilik terakhir tidak bisa dihapus.');
+  }
+  await revokeDevices(uid, { storeId });
+  await db.recursiveDelete(db.doc(`users/${uid}`));
+  await accRef.delete();
+  await member.ref.delete();
+  await auth.revokeRefreshTokens(uid).catch(() => {});
+  await auth.deleteUser(uid).catch(() => {});
+}
+
+/** Hapus toko: semua anggota + akunnya, lalu seluruh data toko (termasuk penjualan). */
+export async function deleteStore(storeId) {
+  const { db } = firebase();
+  const members = await db.collection(`stores/${storeId}/members`).get();
+  for (const m of members.docs) await removeMember(storeId, m.id, { allowLastOwner: true });
+  await db.recursiveDelete(db.doc(`stores/${storeId}`));
 }

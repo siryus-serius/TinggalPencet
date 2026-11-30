@@ -309,3 +309,22 @@ table.sheet { width: 100%; border-collapse: collapse; font-size: 19px; }
   .pin-key { min-height: 76px; }
   .bottom-nav button { font-size: 17px; }
 }
+
+/* ---------- Halaman admin (/admin) ---------- */
+.screen.admin { max-width: 880px; }
+.admin-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; cursor: pointer;
+  box-shadow: 0 3px 0 var(--ink);
+}
+.admin-row:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); background: var(--flash); }
+.admin-row-main { flex: 1; min-width: 0; }
+.admin-row-main .t, .admin-row-main .s { overflow-wrap: anywhere; }
+.admin-user { font-size: 18px; font-weight: 700; color: #374151; }
+.admin-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; font-size: 28px; font-weight: 900; }
+.admin-badges .badge { margin-left: 0; }
+.admin-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.admin-stats .list-card { text-align: center; padding: 10px; }
+.admin-stats .t { font-size: 34px; }
+.admin-alert { background: #FEE2E2; border-color: var(--red); }
+.admin-wrap { flex-wrap: wrap; }
+.admin-wrap > * { min-width: 200px; }
