@@ -1,5 +1,5 @@
 import { h, mount, pageHead, backButton, downloadFile, toast, field } from './dom.js';
-import { todayKey, longDate, monthLabel, shiftMonth, daysInMonth, pad, parseKey, canEditDate, BULAN } from '../lib/dates.js';
+import { todayKey, longDate, monthLabel, shiftMonth, daysInMonth, pad, parseKey, canEditDate, BULAN, HARI } from '../lib/dates.js';
 import { angka, rupiah } from '../lib/format.js';
 import { aggregateByMenu, aggregateByDay, totals, waText, buildCsv, csvFileName } from '../lib/report.js';
 import { maskPhone, normalizePhone, formatPhone } from '../lib/phone.js';
@@ -35,6 +35,12 @@ export function mountRekap(container, ctx) {
   const menuOrder = () => Object.fromEntries(S.menu.map((x) => [x.id, x.order ?? 0]));
   const selectedDays = () => (selected === 'all' ? monthDays : monthDays.filter((d) => d.date === selected));
   const periodLabel = () => (selected === 'all' ? `Bulan ${monthLabel(y, m)}` : longDate(selected));
+  /** Untuk tampilan: baris atas bulan/tanggal, baris bawah tahun (konsisten dengan ◀ BULAN ▶). */
+  function periodLines() {
+    if (selected === 'all') return [h('div', {}, `1 Bulan · ${BULAN[m - 1]}`), h('div', { class: 'year' }, String(y))];
+    const d = parseKey(selected);
+    return [h('div', {}, `${HARI[d.getDay()]}, ${d.getDate()} ${BULAN[d.getMonth()]}`), h('div', { class: 'year' }, String(d.getFullYear()))];
+  }
 
   function setMonth(delta) {
     [y, m] = shiftMonth(y, m, delta);
@@ -51,10 +57,14 @@ export function mountRekap(container, ctx) {
     const n = daysInMonth(y, m);
     const todayKey = today();
     const offset = new Date(y, m - 1, 1).getDay(); // kolom pertama = Minggu
+    const prevN = daysInMonth(...shiftMonth(y, m, -1));
+    const trailing = (7 - ((offset + n) % 7)) % 7;
+    // Tanggal bulan sebelum/sesudah: hanya pengisi supaya minggu tetap utuh (redup, tidak bisa dipencet).
+    const otherDay = (d) => h('div', { class: 'day-btn other', 'aria-hidden': 'true' }, String(d));
 
     const dayGrid = h('div', { class: 'day-grid' },
       ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map((d) => h('div', { class: 'center', style: 'font-size:17px;font-weight:900' }, d)),
-      Array.from({ length: offset }, () => h('div')),
+      Array.from({ length: offset }, (_, i) => otherDay(prevN - offset + 1 + i)),
       Array.from({ length: n }, (_, i) => {
         const key = `${y}-${pad(m)}-${pad(i + 1)}`;
         const cls = ['day-btn'];
@@ -71,6 +81,7 @@ export function mountRekap(container, ctx) {
           },
         }, String(i + 1));
       }),
+      Array.from({ length: trailing }, (_, i) => otherDay(i + 1)),
     );
 
     let table;
@@ -88,7 +99,7 @@ export function mountRekap(container, ctx) {
       pageHead('📊 REKAP PENJUALAN'),
       h('div', { class: 'month-nav' },
         h('button', { type: 'button', 'aria-label': 'Bulan sebelumnya', onClick: () => setMonth(-1) }, '◀'),
-        h('div', { class: 'label' }, monthLabel(y, m).toUpperCase()),
+        h('div', { class: 'label' }, h('div', {}, BULAN[m - 1].toUpperCase()), h('div', { class: 'year' }, String(y))),
         h('button', { type: 'button', 'aria-label': 'Bulan berikutnya', onClick: () => setMonth(1) }, '▶'),
       ),
       h('div', { class: 'row mt' },
@@ -109,7 +120,7 @@ export function mountRekap(container, ctx) {
         }, 'HARI INI'),
       ),
       dayGrid,
-      h('div', { class: 'period' }, periodLabel()),
+      h('div', { class: 'period' }, ...periodLines()),
       selected === 'all' &&
         h('div', { class: 'row mt' },
           h('button', { class: 'btn btn-sm' + (mode === 'menu' ? ' selected' : ''), onClick: () => ((mode = 'menu'), render()) }, 'PER MENU'),
@@ -170,8 +181,9 @@ export function mountRekap(container, ctx) {
     unsubContacts = watchContacts(S.uid, (contacts) => {
       if (contacts.length === 0) {
         mount(list,
-          h('div', { class: 'info-box' }, 'Belum ada nomor WA tersimpan. Ketik nomor di bawah untuk sekali kirim, atau simpan nomor tetap di LAINNYA → NOMOR WA SAYA.'),
-          h('button', { class: 'btn', onClick: () => { close(); ctx.onGoContacts(); } }, '📱 TAMBAH NOMOR WA'),
+          h('div', { class: 'info-box' }, 'Belum ada nomor WA tersimpan.'),
+          h('button', { class: 'btn btn-green', onClick: () => pick('manual') }, '⌨️ KETIK NOMOR SAJA'),
+          h('button', { class: 'btn', onClick: () => { close(); ctx.onGoContacts(); } }, '📱 SIMPAN NOMOR TETAP'),
         );
         return;
       }
@@ -218,23 +230,43 @@ export function mountRekap(container, ctx) {
     };
     fOnce.input.addEventListener('keydown', (e) => e.key === 'Enter' && sendOnce());
 
+    // Dua pilihan: ke nomor tersimpan milik akun ini, atau ketik nomor lain (sekali kirim).
+    const savedPanel = h('div', { class: 'stack' },
+      h('div', { class: 'info-box' }, 'Ketuk satu nama → tekan Kirim di WhatsApp → kembali ke sini → ketuk nama berikutnya.'),
+      list,
+    );
+    const manualPanel = h('div', { class: 'stack' },
+      fOnce.el,
+      onceErr,
+      h('button', { class: 'btn btn-xl btn-green', onClick: sendOnce }, '💬 KIRIM KE NOMOR INI'),
+      onceSent,
+    );
+    const choice = h('div', { class: 'row' });
+    const panel = h('div', { class: 'mt' });
+    let opt = 'saya';
+    const optBtn = (key, icon, title, sub) =>
+      h('button', { class: 'btn' + (opt === key ? ' selected' : ''), style: 'flex-direction:column;gap:2px;min-height:96px', onClick: () => pick(key) },
+        h('span', { style: 'font-size:30px' }, icon),
+        title,
+        h('span', { style: 'font-size:16px;font-weight:700' }, sub),
+      );
+    function pick(key) {
+      opt = key;
+      mount(choice, optBtn('saya', '📱', 'NOMOR SAYA', 'yang tersimpan'), optBtn('manual', '⌨️', 'KETIK NOMOR', 'sekali kirim'));
+      mount(panel, key === 'saya' ? savedPanel : manualPanel);
+      if (key === 'manual') setTimeout(() => fOnce.input.focus(), 50);
+    }
+    pick('saya');
+
     mount(
       screen,
       backButton('KEMBALI KE REKAP', close),
       pageHead('KIRIM LAPORAN', label),
-      h('h2', { class: 'section' }, 'Nomor tersimpan'),
-      h('div', { class: 'info-box', style: 'margin-bottom:12px' }, 'Ketuk satu nama → tekan Kirim di WhatsApp → kembali ke sini → ketuk nama berikutnya.'),
-      list,
-      h('h2', { class: 'section' }, 'Ketik nomor (sekali kirim)'),
-      h('div', { class: 'stack' },
-        fOnce.el,
-        onceErr,
-        h('button', { class: 'btn btn-xl btn-green', onClick: sendOnce }, '💬 KIRIM KE NOMOR INI'),
-        onceSent,
-      ),
-      h('h2', { class: 'section' }, 'Atau kirim ke grup / kontak lain'),
+      h('div', { class: 'muted', style: 'margin-bottom:8px' }, 'Kirim ke mana?'),
+      choice,
+      panel,
       h('button', {
-        class: 'btn btn-xl',
+        class: 'btn-link mt',
         onClick: async () => {
           if (navigator.share) {
             try {
@@ -246,7 +278,7 @@ export function mountRekap(container, ctx) {
           }
           openWa(`https://wa.me/?text=${encodeURIComponent(text)}`);
         },
-      }, '👥 KIRIM KE GRUP / LAINNYA'),
+      }, 'Bagikan ke grup WhatsApp'),
     );
     window.scrollTo(0, 0);
   }

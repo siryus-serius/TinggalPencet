@@ -197,9 +197,15 @@ h2.section { font-size: 24px; font-weight: 900; margin: 18px 0 8px; }
   font-size: 22px; font-weight: 900;
 }
 .sync-bar {
-  border-radius: 12px; padding: 8px 12px; margin-bottom: 12px;
-  font-size: 19px; font-weight: 800; text-align: center; border: 3px solid var(--ink);
+  /* Tinggi tetap & satu baris: pergantian status tidak menggeser tombol di bawahnya. */
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  height: 46px; padding: 0 12px; margin-bottom: 12px; box-sizing: border-box;
+  border-radius: 12px; border: 3px solid var(--ink);
+  font-size: 19px; font-weight: 800; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background-color .25s ease, color .25s ease;
 }
+.sync-bar .badge { margin-left: 0; flex: none; }
 .sync-ok { background: #D1FAE5; }
 .sync-wait { background: #FFEDD5; color: #7C2D12; }
 .sync-bad { background: #FEE2E2; color: var(--red-dark); }
@@ -328,3 +334,12 @@ table.sheet { width: 100%; border-collapse: collapse; font-size: 19px; }
 .admin-alert { background: #FEE2E2; border-color: var(--red); }
 .admin-wrap { flex-wrap: wrap; }
 .admin-wrap > * { min-width: 200px; }
+
+/* ---------- Rekap: bulan di atas, tahun di bawah; kalender minggu utuh ---------- */
+.month-nav .label { line-height: 1.1; }
+.month-nav .label .year, .period .year { font-size: 18px; font-weight: 800; opacity: .8; margin-top: 2px; }
+.day-btn.other {
+  display: flex; align-items: center; justify-content: center;
+  background: #F3F4F6; color: #9CA3AF; border-color: #D1D5DB; border-style: dashed;
+  pointer-events: none; user-select: none;
+}

@@ -94,6 +94,20 @@ export default route({
     return ownerAction(body, req, 'akun.keluarkan_hp', (c, uid) => revokeDevices(uid, { storeId: c.storeId }));
   },
 
+  /** Ganti nama toko (Pemilik). */
+  async renameStore(body, req) {
+    const c = await context(req);
+    requireOwner(c);
+    const name = str(body.name, 40);
+    if (!name) throw new HttpError(400, 'Nama toko belum diisi.');
+    const ref = firebase().db.doc(`stores/${c.storeId}`);
+    const old = (await ref.get()).data()?.name || '';
+    if (old === name) return { ok: true, name };
+    await ref.update({ name });
+    await audit(req, { actor: actorOf(c), action: 'toko.diubah', store: { id: c.storeId, name }, detail: `nama: ${old} → ${name}` });
+    return { ok: true, name };
+  },
+
   /** Izinkan / tolak HP baru. Boleh oleh Pemilik, atau oleh akun yang sama dari HP aktif. */
   async approveDevice(body, req) {
     return decideDevice(body, req, 'active');

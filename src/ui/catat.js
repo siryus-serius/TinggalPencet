@@ -41,13 +41,39 @@ export function mountCatat(container, ctx) {
   }
 
   /* ---------- Status sinkron ---------- */
+  // Satu baris, tinggi tetap (lihat .sync-bar di CSS) → tombol di bawahnya tidak bergeser.
+  // Saat online, "menunggu server" biasanya hanya sepersekian detik setiap ketuk;
+  // status oranye baru ditampilkan kalau tertunda lebih dari WAIT_MS, supaya tidak berkedip.
+  const WAIT_MS = 1500;
+  let waitTimer = null;
+  let showWait = false;
+
+  function setSync(cls, text) {
+    if (syncBar.className === 'sync-bar ' + cls && syncBar.textContent === text) return;
+    syncBar.className = 'sync-bar ' + cls;
+    syncBar.textContent = text;
+  }
+
   function renderSync() {
     const rejected = getRejected();
+    const offline = !navigator.onLine;
+    if (!pending) {
+      clearTimeout(waitTimer);
+      waitTimer = null;
+      showWait = false;
+    } else if (!showWait && !waitTimer && !offline) {
+      waitTimer = setTimeout(() => {
+        waitTimer = null;
+        showWait = true;
+        renderSync();
+      }, WAIT_MS);
+    }
+
     if (rejected.length) {
       syncBar.className = 'sync-bar sync-bad';
       mount(
         syncBar,
-        `🔴 ${rejected.length} catatan DITOLAK server — hubungi anak. `,
+        `🔴 ${rejected.length} catatan ditolak `,
         h('button', {
           class: 'badge',
           onClick: async () => {
@@ -57,12 +83,12 @@ export function mountCatat(container, ctx) {
           },
         }, 'LIHAT'),
       );
-    } else if (pending || !navigator.onLine) {
-      syncBar.className = 'sync-bar sync-wait';
-      syncBar.textContent = pending ? '🟠 Belum terkirim (offline) — aman di HP, terkirim saat ada sinyal' : '🟠 Tidak ada sinyal — catatan tetap tersimpan di HP';
+    } else if (offline) {
+      setSync('sync-wait', pending ? '🟠 Offline · aman di HP' : '🟠 Offline');
+    } else if (pending && showWait) {
+      setSync('sync-wait', '🟠 Mengirim…');
     } else {
-      syncBar.className = 'sync-bar sync-ok';
-      syncBar.textContent = '🟢 Tersimpan';
+      setSync('sync-ok', '🟢 Tersimpan');
     }
   }
 
@@ -255,6 +281,7 @@ export function mountCatat(container, ctx) {
       else renderMenu();
     },
     destroy() {
+      clearTimeout(waitTimer);
       unsubDay?.();
       clearInterval(timer);
       offRejected();

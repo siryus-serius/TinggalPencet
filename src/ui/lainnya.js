@@ -1,6 +1,6 @@
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase.js';
-import { h, mount, pageHead, backButton, confirmBig, toast, busy } from './dom.js';
+import { h, mount, pageHead, backButton, confirmBig, toast, busy, field } from './dom.js';
 import { api } from '../api.js';
 import { logout, forceLogout } from '../session.js';
 import { lsGet, lsSet } from '../device.js';
@@ -56,6 +56,7 @@ export function mountLainnya(container, ctx) {
     devices: mountDevices,
     requests: (el, c) => mountRequests(el, c, () => requests),
     members: mountMembers,
+    storeName: mountStoreName,
     menu: mountMenuEditor,
     backup: mountBackup,
     migrate: mountMigrate,
@@ -109,6 +110,7 @@ export function mountLainnya(container, ctx) {
         v1 > 0 && item(`📦 KIRIM CATATAN LAMA HP INI (${v1} hari)`, 'migrate', 'btn-yellow'),
         isOwner && h('h2', { class: 'section' }, 'Kelola Toko (Pemilik)'),
         isOwner && item('👥 ANGGOTA', 'members'),
+        isOwner && item('🏪 GANTI NAMA TOKO', 'storeName'),
         isOwner && item('🍵 ATUR MENU', 'menu'),
         item(isOwner ? '💾 BACKUP & PULIHKAN' : '💾 UNDUH BACKUP', 'backup'),
         h('h2', { class: 'section' }, ''),
@@ -212,6 +214,39 @@ function mountRequests(screen, { S, back }, getRequests) {
   }
   render();
   return { update: render };
+}
+
+/* ================= Ganti nama toko (Pemilik) ================= */
+function mountStoreName(screen, { S, back }) {
+  const f = field({ label: 'NAMA TOKO', value: S.store?.name || '', maxlength: '40', autocomplete: 'off' });
+  const err = h('div', { class: 'error-box hidden' });
+  const go = h('button', { class: 'btn btn-xl btn-green' }, '✅ SIMPAN');
+  const save = () =>
+    busy(go, async () => {
+      const name = f.input.value.trim();
+      if (!name) {
+        err.textContent = 'Nama toko belum diisi.';
+        err.classList.remove('hidden');
+        return;
+      }
+      await api('admin', 'renameStore', { name }, { withUser: true });
+      toast('✅ Nama toko diganti');
+      back();
+    });
+  go.addEventListener('click', save);
+  f.input.addEventListener('keydown', (e) => e.key === 'Enter' && save());
+  mount(
+    screen,
+    backButton('KEMBALI', back),
+    pageHead('GANTI NAMA TOKO'),
+    h('div', { class: 'stack' },
+      f.el,
+      err,
+      h('div', { class: 'muted' }, 'Nama baru langsung tampil di semua HP anggota, di laporan WA, dan di nama file CSV. Rekap lama tidak berubah.'),
+      go,
+    ),
+  );
+  setTimeout(() => f.input.focus(), 50);
 }
 
 /* ================= Kirim data v1 ================= */
